@@ -194,6 +194,7 @@ console status snapshot
 | `POST` | `/api/components` | Create a component |
 | `GET/PUT/DELETE` | `/api/components/{key}` | Get / update / delete a component |
 | `POST` | `/api/components/{key}/check` | Run a check now |
+| `POST` | `/api/components/{key}/result` | Push a result for a component |
 
 Once a token is configured every route except `/healthz` needs
 `Authorization: Bearer <token>` with a sufficient scope (`eval` < `read` < `write` < `admin`).

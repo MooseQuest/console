@@ -4,6 +4,14 @@ All notable changes to Console are documented here. This project adheres to
 [Semantic Versioning](https://semver.org). While on `0.x`, minor releases may
 include breaking changes to the API and plugin protocol.
 
+## [Unreleased]
+
+### Added
+- `POST /api/components/{key}/result` (needs a `write` token) lets an external
+  job push a component's state and message. Input is validated strictly, the
+  check time is always stamped by the server, and state transitions fire the
+  same notifications as a pulled check.
+
 ## [0.8.1] - 2026-12-30
 
 Security release. Upgrade from v0.8.0 promptly: a remote client can crash its

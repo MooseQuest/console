@@ -2,6 +2,7 @@ package status
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -95,14 +96,7 @@ func (e *Engine) DeleteComponent(ctx context.Context, key string) error {
 // result, and returns it. If the provider is unknown the result is a
 // StateUnknown check; it is still recorded so the snapshot reflects reality.
 func (e *Engine) Run(ctx context.Context, comp core.Component) core.Check {
-	// Capture the prior state before recording, but only when an emitter is
-	// installed — otherwise skip the extra read.
-	prevState := core.StateUnknown
-	if e.emit != nil {
-		if prev, err := e.checks.LatestCheck(ctx, comp.Key); err == nil {
-			prevState = prev.State
-		}
-	}
+	prevState := e.prevState(ctx, comp.Key)
 
 	var check core.Check
 	if p, ok := e.provider(comp.Provider); ok {
@@ -119,14 +113,66 @@ func (e *Engine) Run(ctx context.Context, comp core.Component) core.Check {
 		}
 	}
 
-	_ = e.checks.RecordCheck(ctx, check)
+	e.recordAndEmit(ctx, comp, prevState, check)
+	return check
+}
 
+// MaxIngestMessage is the longest message, in bytes, Ingest accepts.
+const MaxIngestMessage = 1024
+
+// ErrInvalidIngest is wrapped by Ingest errors caused by a bad state or
+// message, so callers can map them to a client error.
+var ErrInvalidIngest = errors.New("invalid result")
+
+// Ingest records an externally pushed result for an existing component. It
+// shares Run's prior-state lookup, RecordCheck and transition emission, so a
+// push that takes a component down (or brings it back) notifies exactly like a
+// pulled check. The check time is always the server's clock; callers cannot
+// supply one. The state must be one of the core.HealthState values (0..3) and
+// the message at most MaxIngestMessage bytes. An unknown key returns
+// core.ErrNotFound.
+func (e *Engine) Ingest(ctx context.Context, key string, state core.HealthState, message string) (core.Check, error) {
+	if state < core.StateUnknown || state > core.StateDown {
+		return core.Check{}, fmt.Errorf("%w: state must be 0..3", ErrInvalidIngest)
+	}
+	if len(message) > MaxIngestMessage {
+		return core.Check{}, fmt.Errorf("%w: message longer than %d bytes", ErrInvalidIngest, MaxIngestMessage)
+	}
+	comp, err := e.comps.GetComponent(ctx, key)
+	if err != nil {
+		return core.Check{}, err
+	}
+	prevState := e.prevState(ctx, comp.Key)
+	check := core.Check{
+		Component: comp.Key,
+		State:     state,
+		Message:   message,
+		CheckedAt: time.Now().UTC(),
+	}
+	e.recordAndEmit(ctx, comp, prevState, check)
+	return check, nil
+}
+
+// prevState returns the latest recorded state for key, or StateUnknown. It is
+// only read when an emitter is installed; otherwise the extra read is skipped.
+func (e *Engine) prevState(ctx context.Context, key string) core.HealthState {
+	if e.emit == nil {
+		return core.StateUnknown
+	}
+	if prev, err := e.checks.LatestCheck(ctx, key); err == nil {
+		return prev.State
+	}
+	return core.StateUnknown
+}
+
+// recordAndEmit persists check and emits a transition event when one applies.
+func (e *Engine) recordAndEmit(ctx context.Context, comp core.Component, prevState core.HealthState, check core.Check) {
+	_ = e.checks.RecordCheck(ctx, check)
 	if e.emit != nil {
 		if et, ok := classifyTransition(prevState, check.State); ok {
 			e.emit(transitionEvent(et, comp, prevState, check))
 		}
 	}
-	return check
 }
 
 // classifyTransition maps a state change to an event type, returning false when

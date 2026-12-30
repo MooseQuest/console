@@ -213,6 +213,7 @@ console status delete web
 | `PUT` | `/api/components/{key}` | Update a component |
 | `DELETE` | `/api/components/{key}` | Delete a component |
 | `POST` | `/api/components/{key}/check` | Run a check now |
+| `POST` | `/api/components/{key}/result` | Push a result for a component |
 
 ```bash
 # Register a component

@@ -42,9 +42,9 @@ COPY --from=build --chown=65532:65532 /data /data
 # loopback, Console refuses to start unless an API token is configured: pass
 # CONSOLE_ADMIN_TOKENS (or CONSOLE_ADMIN_TOKENS_FILE). Generate one with
 #   docker run --rm ghcr.io/moosequest/console auth token
-# Probe liveness with GET /healthz (unauthenticated). There is no HEALTHCHECK
-# here: the distroless base has no shell or curl and the binary has no probe
-# subcommand, so use an external probe (see docs/docker.md).
+# Liveness is GET /healthz (unauthenticated). The HEALTHCHECK below uses the
+# binary's own "healthz" subcommand because the distroless base has no shell or
+# curl (see docs/docker.md).
 # State lives under /data (declared a volume for persistence).
 ENV CONSOLE_ADDR=0.0.0.0:8080 \
     CONSOLE_DB=/data/console.db
@@ -53,6 +53,9 @@ WORKDIR /data
 EXPOSE 8080
 VOLUME ["/data"]
 USER nonroot:nonroot
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/console", "healthz"]
 
 ENTRYPOINT ["/console"]
 CMD ["serve"]

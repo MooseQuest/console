@@ -41,7 +41,7 @@ internal/flags/     flag engine — deterministic evaluation over a FlagStore
 internal/status/    status engine + the built-in http Provider
 internal/status/{cloudflare,heroku,sentry}/   plugin status providers
 internal/notify/    Notifier interface + Dispatcher (the notify seam)
-internal/notify/{slack,discord,webhook,email,pagerduty}/   plugin notifier sinks
+internal/notify/{slack,discord,webhook,email,pagerduty,ntfy}/   plugin notifier sinks
 internal/llm/       LLM Provider interface (provider.go)
 internal/llm/{anthropic,openai,ollama}/   plugin LLM implementations
 internal/plugin/    out-of-process plugin host: loaders, Serve helpers, and the

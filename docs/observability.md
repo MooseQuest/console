@@ -124,7 +124,7 @@ duration and results, flag evaluations, notifications, and Go runtime stats.
 
 ## Alert rules
 
-[prometheus/console-alerts.yml](prometheus/console-alerts.yml) ships four rules.
+[prometheus/console-alerts.yml](prometheus/console-alerts.yml) ships five rules.
 Thresholds are **tunable defaults**, not SLOs.
 
 | Alert | Default condition |
@@ -133,6 +133,7 @@ Thresholds are **tunable defaults**, not SLOs.
 | `ConsoleHigh5xxRate` | 5xx ratio over 5% for 5m |
 | `ConsoleStatusProviderFailing` | over half of a provider's checks `down` for 10m |
 | `ConsoleStoreErrors` | any store errors for 5m |
+| `ConsoleNotifyErrors` | any `console_notify_sent_total{outcome="error"}` for a sink for 10m |
 
 Reference it from `prometheus.yml` with `rule_files:`.
 

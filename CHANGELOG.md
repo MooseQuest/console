@@ -6,28 +6,25 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
-### Security
-- Floor raised to **Go 1.26.12**, which clears stdlib advisories GO-2026-6859
-  (`net/http`: remote HTTP/1 server crash through a `MaxBytesReader` header
-  race), GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051,
-  and GO-2026-7052.
-- `golang.org/x/net` updated to v0.65.0 (GO-2026-6860, GO-2026-6866,
-  GO-2026-7051).
-- Postgres plugin: `pgx` updated to v5.14.1. The most serious fix is
-  GHSA-w722-7wvf-5whx (high): `sslmode=verify-ca` without a root certificate
-  accepted a certificate for any host name. Also fixes GHSA-xj8m-whmx-jxhc,
-  GHSA-6h54-xp68-7vc5, and GHSA-m6r9-8553-h4xj.
-
-### Changed
-- Postgres plugin: a DSN with `sslmode=verify-ca` and no root certificate now
-  also checks the host name, so a mismatched host fails to connect. Set
-  `sslrootcert` to keep the previous `verify-ca` behavior. PostgreSQL 14 is no
-  longer supported by `pgx`.
-- Dependencies updated: `modernc.org/sqlite` v1.64.0, `grpc` v1.86.0, MCP
-  `go-sdk` v1.9.1, and OpenTelemetry v1.48.0 (`contrib/otel`).
-
 ### Added
-
+- `POST /api/components/{key}/result` (needs a `write` token) lets an external
+  job push a component's state and message. Input is validated strictly, the
+  check time is always stamped by the server, and state transitions fire the
+  same notifications as a pulled check.
+- `console-plugin-ntfy`: a notifier that publishes events to an ntfy topic
+  (`CONSOLE_NTFY_TOPIC`, `CONSOLE_NTFY_SERVER`, `CONSOLE_NTFY_TOKEN_FILE`), with
+  severity mapped to ntfy priority, a title, and tags. The access token is read
+  from a file and never logged.
+- `console healthz` probes `GET /healthz` and exits non-zero when the server is
+  unhealthy; the container image now declares a `HEALTHCHECK` that uses it.
+- `ConsoleNotifyErrors` alert rule for failing notification sinks
+  (`console_notify_sent_total{outcome="error"}`).
+- `CONSOLE_CLIENT_IP_HEADER` (off by default): behind a trusted reverse proxy,
+  key the login throttle on the client IP in this header instead of the proxy's
+  address, so clients get separate buckets.
+- `CONSOLE_TRUSTED_ORIGINS`: origins allowed through the dashboard cross-origin
+  check when a proxy rewrites `Host`, which previously made every dashboard
+  POST (including login) fail with `403`.
 - Components accept an optional `group` string and an optional `labels` map of
   string key/value tags, over the HTTP API, the plugin store protocol (fields 8
   and 9) and both built-in stores. Both fields are omitted from JSON when empty,
@@ -40,6 +37,60 @@ include breaking changes to the API and plugin protocol.
 Note: `PUT /api/components/{key}` replaces the whole component, so a client
 that updates a component must send `group` and `labels` back or they are
 cleared. The MCP `add_component` tool and the CLI do not set them yet.
+
+## [0.8.1] - 2026-12-30
+
+Security release. Upgrade from v0.8.0 promptly: a remote client can crash its
+HTTP server (GO-2026-6859).
+
+Before upgrading:
+
+- **SQLite backups:** the database now runs in WAL mode, so `console.db-wal` and
+  `console.db-shm` appear next to `console.db`. Copying only `console.db` from a
+  running server can miss recent changes. Keep the database on a local
+  filesystem, not NFS or SMB. See
+  [SQLite files and backups](docs/docker.md#sqlite-files-and-backups).
+- **Postgres plugin:** check DSNs that use `sslmode=verify-ca` (see Changed).
+
+### Security
+- Floor raised to **Go 1.26.12**, which clears stdlib advisories GO-2026-6859
+  (`net/http`: remote HTTP/1 server crash through a `MaxBytesReader` header
+  race), GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051,
+  and GO-2026-7052.
+- `golang.org/x/net` updated to v0.65.0 (GO-2026-6860, GO-2026-6866,
+  GO-2026-7051).
+- Postgres plugin: `pgx` updated to v5.14.1. The most serious fix is
+  GHSA-w722-7wvf-5whx (high): `sslmode=verify-ca` without a root certificate
+  accepted a certificate for any host name. Also fixes GHSA-xj8m-whmx-jxhc,
+  GHSA-6h54-xp68-7vc5, and GHSA-m6r9-8553-h4xj.
+
+### Added
+- Managed API keys, stored in SQLite, that can be created, expired and revoked
+  without a restart. Only the SHA-256 digest is stored, and the token is shown
+  once. They work alongside the `CONSOLE_*_TOKENS` variables, at least one of
+  which must still be set to turn authentication on. Plugin stores do not support
+  managed keys.
+  - CLI: `console auth key create|list|revoke`.
+  - API (`admin` scope): `POST` and `GET /api/auth/keys`,
+    `DELETE /api/auth/keys/{id}`. A caller cannot create a key with more access
+    than its own.
+  - Dashboard: an **API keys** page at `/keys` for `admin` sessions.
+- Audit log of key creation, revocation and pruning, available through
+  `console auth audit list|prune`, `GET /api/auth/audit` (`admin` scope) and the
+  API keys page. `CONSOLE_AUDIT_RETENTION_DAYS` sets how long `console serve`
+  keeps events (default `90`; `0` keeps them forever).
+
+### Changed
+- SQLite databases use WAL mode, with writes serialized and reads concurrent.
+- Postgres plugin: a DSN with `sslmode=verify-ca` and no root certificate now
+  also checks the host name, so a mismatched host fails to connect. Set
+  `sslrootcert` to keep the previous `verify-ca` behavior. PostgreSQL 14 is no
+  longer supported by `pgx`.
+- Dependencies updated: `modernc.org/sqlite` v1.64.0, `grpc` v1.86.0, MCP
+  `go-sdk` v1.9.1, and OpenTelemetry v1.48.0 (`contrib/otel`).
+
+### Fixed
+- Concurrent writes to a SQLite database could fail with `SQLITE_BUSY`.
 
 ## [0.8.0] - 2026-10-30
 

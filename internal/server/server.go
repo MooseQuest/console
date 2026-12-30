@@ -35,6 +35,8 @@ type Server struct {
 	// sessions and throttle back dashboard login (see login.go).
 	sessions *auth.SessionStore
 	throttle *auth.Throttle
+	// crossOrigin is the Origin/Sec-Fetch-Site check (see csrf.go).
+	crossOrigin *http.CrossOriginProtection
 	// patterns records every pattern registered on the mux, so tests can
 	// assert each has an entry in routeScopes.
 	patterns []string
@@ -51,6 +53,8 @@ func New(a *app.App) *Server {
 
 		sessions: auth.NewSessionStore(nil),
 		throttle: auth.NewThrottle(nil),
+
+		crossOrigin: newCrossOrigin(a.Config.TrustedOrigins),
 	}
 	s.Routes()
 	return s
@@ -86,6 +90,7 @@ func (s *Server) Routes() {
 	s.handleFunc("PUT /api/components/{key}", s.handleUpdateComponent)
 	s.handleFunc("DELETE /api/components/{key}", s.handleDeleteComponent)
 	s.handleFunc("POST /api/components/{key}/check", s.handleCheckComponent)
+	s.handleFunc("POST /api/components/{key}/result", s.handlePushResult)
 
 	// Admin API for managed keys and the audit log (see authkeys.go).
 	s.handleFunc("POST /api/auth/keys", s.handleCreateKey)

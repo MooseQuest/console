@@ -114,10 +114,14 @@ docker run -p 8080:8080 \
 Probe `GET /healthz`: it is unauthenticated and returns `200 ok`. Do not probe
 `/api/health`, which needs a `read` token and returns `401` without one.
 
-The image is distroless (no shell, no `curl`, no `wget`), so a Dockerfile
-`HEALTHCHECK` cannot shell out, and the `console` binary has no probe
-subcommand yet. Run the probe from outside the container instead, for example
-in Kubernetes:
+The image declares a `HEALTHCHECK` that runs `console healthz`. The image is
+distroless (no shell, no `curl`), so the binary carries its own probe: it sends
+`GET /healthz` to the configured listen address (a wildcard bind is probed on
+loopback), prints nothing, and exits `0` only on a `200`. Run it by hand with
+`docker exec <container> /console healthz; echo $?`. Override the target with
+`-addr host:port` or `-url`, and the timeout with `-timeout`.
+
+Compose or Kubernetes can also probe from outside, for example:
 
 ```yaml
 livenessProbe:
@@ -126,8 +130,6 @@ readinessProbe:
   httpGet: { path: /healthz, port: 8080 }
 ```
 
-or from your load balancer or uptime monitor.
-
 ## Security
 
 Console authenticates API and dashboard requests with scoped bearer tokens. In
@@ -135,7 +137,8 @@ the container, `CONSOLE_ADDR` is `0.0.0.0:8080`, so a token is mandatory, and
 the container does not terminate TLS. Put it behind a TLS-terminating proxy
 (set `CONSOLE_COOKIE_SECURE=always` there) or publish only to localhost
 (`-p 127.0.0.1:8080:8080`). Behind a proxy, all clients share one login-throttle
-key; see [security/runtime-hardening.md](security/runtime-hardening.md) for that
+key unless `CONSOLE_CLIENT_IP_HEADER` is set, and a Host-rewriting proxy needs
+`CONSOLE_TRUSTED_ORIGINS`; see [security/runtime-hardening.md](security/runtime-hardening.md) for that
 caveat, token scopes, rotation, and the setting for authenticating-proxy
 setups.
 

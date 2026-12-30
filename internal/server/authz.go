@@ -50,15 +50,16 @@ var routeScopes = map[string]scopeRule{
 	"GET /metrics":              need(auth.Read),
 
 	// write.
-	"POST /api/flags":                  need(auth.Write),
-	"PUT /api/flags/{key}":             need(auth.Write),
-	"DELETE /api/flags/{key}":          need(auth.Write),
-	"POST /api/components":             need(auth.Write),
-	"PUT /api/components/{key}":        need(auth.Write),
-	"DELETE /api/components/{key}":     need(auth.Write),
-	"POST /api/components/{key}/check": need(auth.Write),
-	"POST /flags/{key}/toggle":         need(auth.Write),
-	"POST /status/{key}/check":         need(auth.Write),
+	"POST /api/flags":                   need(auth.Write),
+	"PUT /api/flags/{key}":              need(auth.Write),
+	"DELETE /api/flags/{key}":           need(auth.Write),
+	"POST /api/components":              need(auth.Write),
+	"PUT /api/components/{key}":         need(auth.Write),
+	"DELETE /api/components/{key}":      need(auth.Write),
+	"POST /api/components/{key}/check":  need(auth.Write),
+	"POST /api/components/{key}/result": need(auth.Write),
+	"POST /flags/{key}/toggle":          need(auth.Write),
+	"POST /status/{key}/check":          need(auth.Write),
 
 	// admin (managed keys and audit log; 501 when there is no KeyStore).
 	"POST /api/auth/keys":        need(auth.Admin),

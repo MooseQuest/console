@@ -11,6 +11,10 @@ include breaking changes to the API and plugin protocol.
   job push a component's state and message. Input is validated strictly, the
   check time is always stamped by the server, and state transitions fire the
   same notifications as a pulled check.
+- `console-plugin-ntfy`: a notifier that publishes events to an ntfy topic
+  (`CONSOLE_NTFY_TOPIC`, `CONSOLE_NTFY_SERVER`, `CONSOLE_NTFY_TOKEN_FILE`), with
+  severity mapped to ntfy priority, a title, and tags. The access token is read
+  from a file and never logged.
 
 ## [0.8.1] - 2026-12-30
 

@@ -39,7 +39,7 @@ inherits the host's environment, so provider-specific config reaches it.
 
 ## Plugin catalog
 
-Twelve plugins ship today. Each is a `console-plugin-*` binary built from
+Thirteen plugins ship today. Each is a `console-plugin-*` binary built from
 `cmd/console-plugin-*`; point the seam's selection variable at its path. The
 "Reads" column lists the provider-specific config the plugin reads from the
 host's environment or, for status providers, from the component's `config` map.
@@ -55,6 +55,7 @@ host's environment or, for status providers, from the component's `config` map.
 | `console-plugin-email` | notify | `CONSOLE_NOTIFY_PLUGINS` | `SMTP_HOST` (req), `SMTP_PORT` (587), `SMTP_USERNAME`, `SMTP_PASSWORD`, `EMAIL_FROM` (req), `EMAIL_TO` (req, comma-separated) |
 | `console-plugin-discord` | notify | `CONSOLE_NOTIFY_PLUGINS` | `CONSOLE_DISCORD_WEBHOOK_URL` |
 | `console-plugin-pagerduty` | notify | `CONSOLE_NOTIFY_PLUGINS` | `CONSOLE_PAGERDUTY_ROUTING_KEY` (service integration key) |
+| `console-plugin-ntfy` | notify | `CONSOLE_NOTIFY_PLUGINS` | `CONSOLE_NTFY_TOPIC` (req), `CONSOLE_NTFY_SERVER` (opt; default `https://ntfy.sh`), `CONSOLE_NTFY_TOKEN_FILE` (opt; path to a file holding an access token) |
 | `console-plugin-anthropic` | llm | `CONSOLE_LLM_PLUGIN` | `ANTHROPIC_API_KEY` (req), `CONSOLE_MODEL` (opt) |
 | `console-plugin-openai` | llm | `CONSOLE_LLM_PLUGIN` | `OPENAI_API_KEY` (req), `CONSOLE_MODEL` (opt; default `gpt-4o-mini`) |
 | `console-plugin-ollama` | llm | `CONSOLE_LLM_PLUGIN` | `OLLAMA_HOST` (opt; default `http://localhost:11434`), `CONSOLE_MODEL` (opt; default `llama3.1`; no API key) |
@@ -70,7 +71,12 @@ colored message via an Incoming/channel Webhook (no bot token). `pagerduty` is a
 paging sink — a component going **down**/**degraded** *triggers* an alert and the
 matching **recovery** *resolves* it, correlated by a per-component dedup key so
 PagerDuty groups the pair into one incident; flag-change events are not incidents
-and are skipped.
+and are skipped. `ntfy` publishes every event to a topic, mapping the event to an
+ntfy priority and tags: **down** is priority 5 (`rotating_light`), **degraded** is
+4 (`warning`), **recovered** is 3 (`white_check_mark`), and a **flag change** is 2
+(`triangular_flag_on_post`). The optional access token is read from the file named
+by `CONSOLE_NTFY_TOKEN_FILE` (never from an inline variable), sent as a Bearer
+credential, and never logged.
 
 > **Build first.** All the examples below assume you have built the host and the
 > plugin binaries once: `make build && make plugins` (→ `./console` and
@@ -109,6 +115,11 @@ export CONSOLE_DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/..."
 
 # PagerDuty — triggers on down/degraded, resolves on recovery (Events API v2):
 export CONSOLE_PAGERDUTY_ROUTING_KEY="R0ABCD1234567890..."
+
+# ntfy — publishes to a topic on ntfy.sh or your own server; token read from a file:
+export CONSOLE_NTFY_SERVER="https://ntfy.example.com"   # optional; default https://ntfy.sh
+export CONSOLE_NTFY_TOPIC="console-alerts"
+export CONSOLE_NTFY_TOKEN_FILE="/run/secrets/ntfy_token"   # optional
 
 # Webhook — POSTs each event as JSON; optional shared secret sent as X-Webhook-Secret:
 export CONSOLE_WEBHOOK_URL="https://example.com/console-events"

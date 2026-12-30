@@ -210,7 +210,8 @@ Console makes outbound HTTP calls on behalf of operator configuration:
   component's `url` field (the built-in `http` provider) or to provider APIs
   (Cloudflare, Heroku, Sentry plugins).
 - Notify plugins POST to external endpoints: Slack and Discord incoming/channel
-  webhooks, arbitrary webhook URLs, and the PagerDuty Events API.
+  webhooks, arbitrary webhook URLs, the PagerDuty Events API, and the configured
+  ntfy server (its access token is read from a file and never logged).
 
 None of these outbound calls currently filter private IP ranges or follow
 redirect policies. An operator (or an attacker who has write access to the

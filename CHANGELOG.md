@@ -15,6 +15,10 @@ include breaking changes to the API and plugin protocol.
   (`CONSOLE_NTFY_TOPIC`, `CONSOLE_NTFY_SERVER`, `CONSOLE_NTFY_TOKEN_FILE`), with
   severity mapped to ntfy priority, a title, and tags. The access token is read
   from a file and never logged.
+- `console healthz` probes `GET /healthz` and exits non-zero when the server is
+  unhealthy; the container image now declares a `HEALTHCHECK` that uses it.
+- `ConsoleNotifyErrors` alert rule for failing notification sinks
+  (`console_notify_sent_total{outcome="error"}`).
 
 ## [0.8.1] - 2026-12-30
 

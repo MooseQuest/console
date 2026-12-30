@@ -4,6 +4,15 @@ All notable changes to Console are documented here. This project adheres to
 [Semantic Versioning](https://semver.org). While on `0.x`, minor releases may
 include breaking changes to the API and plugin protocol.
 
+## [Unreleased]
+
+### Added
+
+- `console-plugin-ntfy`: a notifier that publishes events to an ntfy topic
+  (`CONSOLE_NTFY_TOPIC`, `CONSOLE_NTFY_SERVER`, `CONSOLE_NTFY_TOKEN_FILE`), with
+  severity mapped to ntfy priority, a title, and tags. The access token is read
+  from a file and never logged.
+
 ## [0.8.0] - 2026-10-30
 
 ### BREAKING

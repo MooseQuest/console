@@ -31,12 +31,22 @@ func csrfFrom(ctx context.Context) string {
 	return v
 }
 
-var crossOrigin = http.NewCrossOriginProtection()
+// newCrossOrigin builds the Origin/Sec-Fetch-Site check. Go compares the Origin
+// header's host with the request Host, so a proxy that rewrites Host would fail
+// every dashboard POST; the configured trusted origins are exempted. Invalid
+// entries are rejected by config validation and skipped here.
+func newCrossOrigin(origins []string) *http.CrossOriginProtection {
+	c := http.NewCrossOriginProtection()
+	for _, o := range origins {
+		_ = c.AddTrustedOrigin(o)
+	}
+	return c
+}
 
 // csrfCheck returns "" when r passes, or a bounded failure reason. It never
 // returns or logs the submitted token.
 func (s *Server) csrfCheck(r *http.Request, want string) string {
-	if err := crossOrigin.Check(r); err != nil {
+	if err := s.crossOrigin.Check(r); err != nil {
 		return csrfReasonCrossOrigin
 	}
 	got := r.Header.Get(csrfHeader)

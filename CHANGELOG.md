@@ -19,6 +19,12 @@ include breaking changes to the API and plugin protocol.
   unhealthy; the container image now declares a `HEALTHCHECK` that uses it.
 - `ConsoleNotifyErrors` alert rule for failing notification sinks
   (`console_notify_sent_total{outcome="error"}`).
+- `CONSOLE_CLIENT_IP_HEADER` (off by default): behind a trusted reverse proxy,
+  key the login throttle on the client IP in this header instead of the proxy's
+  address, so clients get separate buckets.
+- `CONSOLE_TRUSTED_ORIGINS`: origins allowed through the dashboard cross-origin
+  check when a proxy rewrites `Host`, which previously made every dashboard
+  POST (including login) fail with `403`.
 
 ## [0.8.1] - 2026-12-30
 

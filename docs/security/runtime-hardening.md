@@ -112,13 +112,30 @@ idle or 7 days absolute.
   failure starts a 2s lockout that doubles on each further failure (2s, 4s, 8s,
   ...) up to 15 minutes. Locked-out clients receive `429` with `Retry-After`. State is in memory and bounded.
 
-**Reverse-proxy caveat.** The throttle keys on the TCP peer address
-(`RemoteAddr`). `X-Forwarded-For` is deliberately ignored because any client can
-forge it. Behind a reverse proxy, every client therefore shares the proxy's
-address as one key: a handful of failed logins from anyone can lock out
-everybody, and an attacker is not slowed per source. Apply rate limiting and
-brute-force protection at the proxy as well, and use long random tokens (the
-generated ones are 256-bit, so guessing is not practical regardless).
+**Reverse-proxy caveat.** By default the throttle keys on the TCP peer address
+(`RemoteAddr`), and `X-Forwarded-For` is ignored because any client can forge
+it. Behind a reverse proxy, every client then shares the proxy's address as one
+key: a handful of failed logins from anyone can lock out everybody, and an
+attacker is not slowed per source.
+
+To key per client, set `CONSOLE_CLIENT_IP_HEADER` to the header your proxy sets
+(for example `X-Forwarded-For`, `X-Real-IP`). Enable it only when Console is
+reachable solely through that proxy and the proxy **overwrites or appends to**
+the header: if clients can reach Console directly, or the proxy passes a
+client-supplied value through, an attacker can pick a fresh key per attempt and
+defeat the throttle. For a comma-separated list the rightmost entry (the one the
+trusted proxy appended) is used, which assumes exactly one trusted proxy hop: behind a chain (for example a CDN in front of a reverse proxy) the rightmost entry is the inner proxy and all clients share one bucket, so use a header the outermost proxy sets from the real peer address instead. A missing or invalid value falls back to the
+peer address. The setting affects only the login throttle. Also apply rate
+limiting at the proxy, and use long random tokens (the generated ones are
+256-bit, so guessing is not practical regardless).
+
+**Host-rewriting proxies and the cross-origin check.** Dashboard POSTs
+(including `/login`) are refused with `403` when the browser's `Origin` host
+differs from the `Host` Console sees. A proxy that rewrites `Host` (for example
+to an internal service name) trips this. Preferably make the proxy pass the
+original `Host` through. Otherwise list the public origin(s), such as
+`CONSOLE_TRUSTED_ORIGINS=https://console.example.com`; each entry must be
+`scheme://host[:port]` with no path. Only listed origins are exempted.
 
 ### What auth does not cover
 

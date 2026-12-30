@@ -36,6 +36,14 @@ type Component struct {
 	Provider string            `json:"provider"`
 	Config   map[string]string `json:"config,omitempty"`
 
+	// Group is an optional free-form grouping (for example a product or tier)
+	// used to organize components. Empty means ungrouped.
+	Group string `json:"group,omitempty"`
+	// Labels are optional key/value tags. Dotted key prefixes (for example
+	// "team.owner") are the interim convention for namespacing. Unlike Config,
+	// labels are never treated as secret.
+	Labels map[string]string `json:"labels,omitempty"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

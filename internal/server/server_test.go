@@ -298,3 +298,60 @@ func readAll(t *testing.T, resp *http.Response) string {
 	}
 	return string(b)
 }
+
+func TestComponentGroupAndLabels(t *testing.T) {
+	srv, _ := newTestServer(t)
+
+	comp := core.Component{
+		Key: "grouped", Name: "Grouped", Provider: "http",
+		Config: map[string]string{"url": "https://svc.test/health"},
+		Group:  "payments",
+		Labels: map[string]string{"team.owner": "platform", "tier": "1"},
+	}
+	if resp := do(t, http.MethodPost, srv.URL+"/api/components", comp); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: got %d, want 201", resp.StatusCode)
+	}
+	var got core.Component
+	decodeBody(t, do(t, http.MethodGet, srv.URL+"/api/components/grouped", nil), &got)
+	if got.Group != "payments" || got.Labels["team.owner"] != "platform" || got.Labels["tier"] != "1" {
+		t.Fatalf("get: group/labels = %q %v", got.Group, got.Labels)
+	}
+
+	// Update replaces them; the list endpoint shows the new values.
+	got.Group = "billing"
+	got.Labels = map[string]string{"team.owner": "billing"}
+	if resp := do(t, http.MethodPut, srv.URL+"/api/components/grouped", got); resp.StatusCode != http.StatusOK {
+		t.Fatalf("update: got %d, want 200", resp.StatusCode)
+	}
+	var list []core.Component
+	decodeBody(t, do(t, http.MethodGet, srv.URL+"/api/components", nil), &list)
+	if len(list) != 1 || list[0].Group != "billing" || len(list[0].Labels) != 1 || list[0].Labels["team.owner"] != "billing" {
+		t.Fatalf("list after update: %+v", list)
+	}
+}
+
+func TestComponentGroupAndLabelsOptional(t *testing.T) {
+	srv, _ := newTestServer(t)
+
+	// An old-style payload with neither field still works, and the fields stay
+	// absent from the response.
+	body := `{"key":"old","name":"Old","provider":"http","config":{"url":"https://svc.test/health"}}`
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/components", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: got %d, want 201", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	raw := readAll(t, do(t, http.MethodGet, srv.URL+"/api/components/old", nil))
+	if strings.Contains(raw, `"group"`) || strings.Contains(raw, `"labels"`) {
+		t.Fatalf("absent fields leaked into response: %s", raw)
+	}
+}

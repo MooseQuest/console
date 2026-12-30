@@ -89,7 +89,8 @@ func TestStorePlugin_ComponentAndCheckRoundTrip(t *testing.T) {
 	st := dialStore(t)
 	ctx := context.Background()
 
-	comp := core.Component{Key: "api", Name: "API", Provider: "http", Config: map[string]string{"url": "https://x", "timeout": "2s"}}
+	comp := core.Component{Key: "api", Name: "API", Provider: "http", Config: map[string]string{"url": "https://x", "timeout": "2s"},
+		Group: "edge", Labels: map[string]string{"team.owner": "platform"}}
 	if err := st.CreateComponent(ctx, comp); err != nil {
 		t.Fatalf("CreateComponent: %v", err)
 	}
@@ -99,6 +100,10 @@ func TestStorePlugin_ComponentAndCheckRoundTrip(t *testing.T) {
 	}
 	if got.Provider != "http" || got.Config["url"] != "https://x" || got.Config["timeout"] != "2s" {
 		t.Fatalf("component config did not round-trip: %+v", got)
+	}
+
+	if got.Group != "edge" || got.Labels["team.owner"] != "platform" {
+		t.Fatalf("group/labels did not round-trip: %+v", got)
 	}
 
 	ck := core.Check{Component: "api", State: core.StateDegraded, Message: "slow", Latency: 1234}

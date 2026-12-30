@@ -232,10 +232,14 @@ func (s *Store) CreateComponent(ctx context.Context, c core.Component) error {
 	if err != nil {
 		return err
 	}
+	labels, err := marshalConfig(c.Labels)
+	if err != nil {
+		return err
+	}
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO components (key, name, description, provider, config, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		c.Key, c.Name, c.Description, c.Provider, config,
+		`INSERT INTO components (key, name, description, provider, config, grp, labels, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		c.Key, c.Name, c.Description, c.Provider, config, c.Group, labels,
 		c.CreatedAt, c.UpdatedAt)
 	if isUnique(err) {
 		return fmt.Errorf("component %q: %w", c.Key, core.ErrConflict)
@@ -249,7 +253,7 @@ func (s *Store) CreateComponent(ctx context.Context, c core.Component) error {
 // GetComponent returns the component with the given key, or core.ErrNotFound.
 func (s *Store) GetComponent(ctx context.Context, key string) (core.Component, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT key, name, description, provider, config, created_at, updated_at
+		`SELECT key, name, description, provider, config, grp, labels, created_at, updated_at
 		 FROM components WHERE key = $1`, key)
 	c, err := scanComponent(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -264,7 +268,7 @@ func (s *Store) GetComponent(ctx context.Context, key string) (core.Component, e
 // ListComponents returns all components ordered by key.
 func (s *Store) ListComponents(ctx context.Context) ([]core.Component, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT key, name, description, provider, config, created_at, updated_at
+		`SELECT key, name, description, provider, config, grp, labels, created_at, updated_at
 		 FROM components ORDER BY key`)
 	if err != nil {
 		return nil, fmt.Errorf("list components: %w", err)
@@ -290,10 +294,14 @@ func (s *Store) UpdateComponent(ctx context.Context, c core.Component) error {
 	if err != nil {
 		return err
 	}
+	labels, err := marshalConfig(c.Labels)
+	if err != nil {
+		return err
+	}
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE components SET name = $1, description = $2, provider = $3, config = $4, updated_at = $5
-		 WHERE key = $6`,
-		c.Name, c.Description, c.Provider, config, c.UpdatedAt, c.Key)
+		`UPDATE components SET name = $1, description = $2, provider = $3, config = $4, grp = $5, labels = $6, updated_at = $7
+		 WHERE key = $8`,
+		c.Name, c.Description, c.Provider, config, c.Group, labels, c.UpdatedAt, c.Key)
 	if err != nil {
 		return fmt.Errorf("update component: %w", err)
 	}
@@ -314,8 +322,9 @@ func scanComponent(sc scanner) (core.Component, error) {
 	var (
 		c      core.Component
 		config []byte
+		labels []byte
 	)
-	if err := sc.Scan(&c.Key, &c.Name, &c.Description, &c.Provider, &config,
+	if err := sc.Scan(&c.Key, &c.Name, &c.Description, &c.Provider, &config, &c.Group, &labels,
 		&c.CreatedAt, &c.UpdatedAt); err != nil {
 		return core.Component{}, err
 	}
@@ -324,6 +333,9 @@ func scanComponent(sc scanner) (core.Component, error) {
 		return core.Component{}, err
 	}
 	c.Config = cfg
+	if c.Labels, err = unmarshalConfig(labels); err != nil {
+		return core.Component{}, err
+	}
 	c.CreatedAt = c.CreatedAt.UTC()
 	c.UpdatedAt = c.UpdatedAt.UTC()
 	return c, nil

@@ -2,8 +2,10 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -333,5 +335,103 @@ func TestChecks(t *testing.T) {
 	}
 	if byComp["db"].State != core.StateDown {
 		t.Errorf("LatestChecks db: %+v", byComp["db"])
+	}
+}
+
+func TestComponentGroupAndLabels(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+
+	in := core.Component{
+		Key: "g1", Name: "G1", Provider: "http",
+		Group:  "payments",
+		Labels: map[string]string{"team.owner": "platform", "tier": "1"},
+	}
+	if err := s.CreateComponent(ctx, in); err != nil {
+		t.Fatalf("CreateComponent: %v", err)
+	}
+	got, err := s.GetComponent(ctx, "g1")
+	if err != nil {
+		t.Fatalf("GetComponent: %v", err)
+	}
+	if got.Group != "payments" || !reflect.DeepEqual(got.Labels, in.Labels) {
+		t.Fatalf("roundtrip: group=%q labels=%v", got.Group, got.Labels)
+	}
+
+	got.Group = "billing"
+	got.Labels = map[string]string{"team.owner": "billing"}
+	if err := s.UpdateComponent(ctx, got); err != nil {
+		t.Fatalf("UpdateComponent: %v", err)
+	}
+	list, err := s.ListComponents(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListComponents: %v, %v", list, err)
+	}
+	if list[0].Group != "billing" || !reflect.DeepEqual(list[0].Labels, got.Labels) {
+		t.Fatalf("after update: group=%q labels=%v", list[0].Group, list[0].Labels)
+	}
+
+	// Optional: a component without them reads back empty/nil.
+	if err := s.CreateComponent(ctx, core.Component{Key: "plain", Name: "Plain"}); err != nil {
+		t.Fatal(err)
+	}
+	plain, _ := s.GetComponent(ctx, "plain")
+	if plain.Group != "" || plain.Labels != nil {
+		t.Fatalf("plain: group=%q labels=%v", plain.Group, plain.Labels)
+	}
+}
+
+// preGroupSchema is the components table exactly as releases before group and
+// labels created it.
+const preGroupSchema = `
+CREATE TABLE components (
+	key         TEXT PRIMARY KEY,
+	name        TEXT NOT NULL DEFAULT '',
+	description TEXT NOT NULL DEFAULT '',
+	provider    TEXT NOT NULL DEFAULT '',
+	config      TEXT NOT NULL DEFAULT '{}',
+	created_at  TEXT NOT NULL,
+	updated_at  TEXT NOT NULL
+);
+INSERT INTO components (key, name, description, provider, config, created_at, updated_at)
+VALUES ('old', 'Old API', 'pre-upgrade', 'http', '{"url":"https://example.com"}',
+        '2026-01-02T03:04:05Z', '2026-01-02T03:04:05Z');`
+
+func TestMigrateLegacyDatabaseKeepsData(t *testing.T) {
+	ctx := context.Background()
+	dsn := filepath.Join(t.TempDir(), "legacy.db")
+
+	raw, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, preGroupSchema); err != nil {
+		t.Fatalf("seed legacy db: %v", err)
+	}
+	raw.Close()
+
+	// Open twice: the migration must be idempotent.
+	for i := 0; i < 2; i++ {
+		s, err := Open(ctx, dsn)
+		if err != nil {
+			t.Fatalf("Open #%d: %v", i, err)
+		}
+		got, err := s.GetComponent(ctx, "old")
+		if err != nil {
+			t.Fatalf("GetComponent #%d: %v", i, err)
+		}
+		if got.Name != "Old API" || got.Description != "pre-upgrade" || got.Provider != "http" ||
+			got.Config["url"] != "https://example.com" {
+			t.Fatalf("legacy row changed: %+v", got)
+		}
+		if wantGroup := []string{"", "edge"}[i]; got.Group != wantGroup {
+			t.Fatalf("open #%d: group = %q, want %q", i, got.Group, wantGroup)
+		}
+		got.Group = "edge"
+		got.Labels = map[string]string{"team.owner": "platform"}
+		if err := s.UpdateComponent(ctx, got); err != nil {
+			t.Fatalf("UpdateComponent #%d: %v", i, err)
+		}
+		s.Close()
 	}
 }

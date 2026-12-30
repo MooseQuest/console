@@ -6,6 +6,26 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
+### Added
+- `POST /api/components/{key}/result` (needs a `write` token) lets an external
+  job push a component's state and message. Input is validated strictly, the
+  check time is always stamped by the server, and state transitions fire the
+  same notifications as a pulled check.
+
+## [0.8.1] - 2026-12-30
+
+Security release. Upgrade from v0.8.0 promptly: a remote client can crash its
+HTTP server (GO-2026-6859).
+
+Before upgrading:
+
+- **SQLite backups:** the database now runs in WAL mode, so `console.db-wal` and
+  `console.db-shm` appear next to `console.db`. Copying only `console.db` from a
+  running server can miss recent changes. Keep the database on a local
+  filesystem, not NFS or SMB. See
+  [SQLite files and backups](docs/docker.md#sqlite-files-and-backups).
+- **Postgres plugin:** check DSNs that use `sslmode=verify-ca` (see Changed).
+
 ### Security
 - Floor raised to **Go 1.26.12**, which clears stdlib advisories GO-2026-6859
   (`net/http`: remote HTTP/1 server crash through a `MaxBytesReader` header
@@ -18,7 +38,24 @@ include breaking changes to the API and plugin protocol.
   accepted a certificate for any host name. Also fixes GHSA-xj8m-whmx-jxhc,
   GHSA-6h54-xp68-7vc5, and GHSA-m6r9-8553-h4xj.
 
+### Added
+- Managed API keys, stored in SQLite, that can be created, expired and revoked
+  without a restart. Only the SHA-256 digest is stored, and the token is shown
+  once. They work alongside the `CONSOLE_*_TOKENS` variables, at least one of
+  which must still be set to turn authentication on. Plugin stores do not support
+  managed keys.
+  - CLI: `console auth key create|list|revoke`.
+  - API (`admin` scope): `POST` and `GET /api/auth/keys`,
+    `DELETE /api/auth/keys/{id}`. A caller cannot create a key with more access
+    than its own.
+  - Dashboard: an **API keys** page at `/keys` for `admin` sessions.
+- Audit log of key creation, revocation and pruning, available through
+  `console auth audit list|prune`, `GET /api/auth/audit` (`admin` scope) and the
+  API keys page. `CONSOLE_AUDIT_RETENTION_DAYS` sets how long `console serve`
+  keeps events (default `90`; `0` keeps them forever).
+
 ### Changed
+- SQLite databases use WAL mode, with writes serialized and reads concurrent.
 - Postgres plugin: a DSN with `sslmode=verify-ca` and no root certificate now
   also checks the host name, so a mismatched host fails to connect. Set
   `sslrootcert` to keep the previous `verify-ca` behavior. PostgreSQL 14 is no
@@ -26,12 +63,8 @@ include breaking changes to the API and plugin protocol.
 - Dependencies updated: `modernc.org/sqlite` v1.64.0, `grpc` v1.86.0, MCP
   `go-sdk` v1.9.1, and OpenTelemetry v1.48.0 (`contrib/otel`).
 
-### Added
-
-- `POST /api/components/{key}/result` (needs a `write` token) lets an external
-  job push a component's state and message. Input is validated strictly, the
-  check time is always stamped by the server, and state transitions fire the
-  same notifications as a pulled check.
+### Fixed
+- Concurrent writes to a SQLite database could fail with `SQLITE_BUSY`.
 
 ## [0.8.0] - 2026-10-30
 

@@ -245,6 +245,8 @@ Core:
 | `CONSOLE_DB` | `console.db` | SQLite path / DSN (`""` for in-memory) |
 | `CONSOLE_ADMIN_TOKENS` | *(unset)* | API tokens by scope: also `CONSOLE_WRITE_TOKENS`, `CONSOLE_READ_TOKENS`, `CONSOLE_EVAL_TOKENS`; each has a `_FILE` form. Generate with `console auth token`, or manage stored keys with `console auth key` (see [API](docs/api.md#managed-api-keys-console-auth-key)). Required to bind off loopback. |
 | `CONSOLE_COOKIE_SECURE` | `auto` | Dashboard session cookie `Secure` flag: `auto` or `always` |
+| `CONSOLE_CLIENT_IP_HEADER` | _(off)_ | Header a trusted reverse proxy sets to the client IP; the login throttle keys on it (see [runtime hardening](docs/security/runtime-hardening.md)) |
+| `CONSOLE_TRUSTED_ORIGINS` | _(none)_ | Comma-separated origins (`https://console.example.com`) allowed through the dashboard cross-origin check when a proxy rewrites `Host` |
 | `CONSOLE_AUDIT_RETENTION_DAYS` | `90` | Days of API-key audit events `console serve` keeps; `0` keeps them forever; negative or non-numeric stops startup; `console auth audit prune` prunes on demand |
 
 Plugin selection (each points at a `console-plugin-*` binary; unset = built-in default):

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -116,6 +117,8 @@ func (c *Config) loadAuth() {
 	if c.CookieSecure == "" {
 		c.CookieSecure = CookieSecureAuto
 	}
+	c.ClientIPHeader = strings.TrimSpace(os.Getenv("CONSOLE_CLIENT_IP_HEADER"))
+	c.TrustedOrigins = splitComma(os.Getenv("CONSOLE_TRUSTED_ORIGINS"))
 	var errs []error
 	for _, s := range []struct {
 		env string
@@ -148,5 +151,26 @@ func (c Config) validateAuth() error {
 	default:
 		return fmt.Errorf("invalid CONSOLE_COOKIE_SECURE %q: allowed values are %q or %q", c.CookieSecure, CookieSecureAuto, CookieSecureAlways)
 	}
+	if h := c.ClientIPHeader; h != "" && !validHeaderName(h) {
+		return fmt.Errorf("invalid CONSOLE_CLIENT_IP_HEADER %q: must be an HTTP header name", h)
+	}
+	for _, o := range c.TrustedOrigins {
+		u, err := url.Parse(o)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+			return fmt.Errorf("invalid CONSOLE_TRUSTED_ORIGINS entry %q: want scheme://host[:port]", o)
+		}
+	}
 	return c.authErr
+}
+
+func validHeaderName(s string) bool {
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }

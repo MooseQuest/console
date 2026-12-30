@@ -4,6 +4,17 @@ All notable changes to Console are documented here. This project adheres to
 [Semantic Versioning](https://semver.org). While on `0.x`, minor releases may
 include breaking changes to the API and plugin protocol.
 
+## [Unreleased]
+
+### Added
+
+- `CONSOLE_CLIENT_IP_HEADER` (off by default): behind a trusted reverse proxy,
+  key the login throttle on the client IP in this header instead of the proxy's
+  address, so clients get separate buckets.
+- `CONSOLE_TRUSTED_ORIGINS`: origins allowed through the dashboard cross-origin
+  check when a proxy rewrites `Host`, which previously made every dashboard
+  POST (including login) fail with `403`.
+
 ## [0.8.0] - 2026-10-30
 
 ### BREAKING

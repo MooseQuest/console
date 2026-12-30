@@ -135,7 +135,8 @@ the container, `CONSOLE_ADDR` is `0.0.0.0:8080`, so a token is mandatory, and
 the container does not terminate TLS. Put it behind a TLS-terminating proxy
 (set `CONSOLE_COOKIE_SECURE=always` there) or publish only to localhost
 (`-p 127.0.0.1:8080:8080`). Behind a proxy, all clients share one login-throttle
-key; see [security/runtime-hardening.md](security/runtime-hardening.md) for that
+key unless `CONSOLE_CLIENT_IP_HEADER` is set, and a Host-rewriting proxy needs
+`CONSOLE_TRUSTED_ORIGINS`; see [security/runtime-hardening.md](security/runtime-hardening.md) for that
 caveat, token scopes, rotation, and the setting for authenticating-proxy
 setups.
 

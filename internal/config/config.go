@@ -58,6 +58,15 @@ type Config struct {
 	// CookieSecure is CONSOLE_COOKIE_SECURE: "auto" (default) or "always".
 	// Check with Validate.
 	CookieSecure string
+
+	// ClientIPHeader is CONSOLE_CLIENT_IP_HEADER: when set, the login throttle
+	// keys on this request header (set by a trusted reverse proxy) instead of
+	// the TCP peer address. Empty (default) ignores all forwarded headers.
+	ClientIPHeader string
+	// TrustedOrigins is CONSOLE_TRUSTED_ORIGINS: extra origins (scheme://host
+	// [:port]) whose browser POSTs pass the cross-origin check, for proxies
+	// that rewrite Host.
+	TrustedOrigins []string
 	// AuditRetentionDays is CONSOLE_AUDIT_RETENTION_DAYS: how many days of
 	// key-management audit events `serve` keeps. 0 keeps them forever. Defaults
 	// to DefaultAuditRetentionDays.
@@ -121,6 +130,10 @@ func Default() Config {
 //	CONSOLE_LOG_FORMAT     "text" (default) or "json"; anything else fails Validate
 //	CONSOLE_AUTH           "auto" (default) or "disabled"; anything else fails Validate
 //	CONSOLE_COOKIE_SECURE  session cookie Secure flag: "auto" (default) or "always"
+//	CONSOLE_CLIENT_IP_HEADER  header a trusted proxy sets to the client IP (e.g.
+//	                       "X-Forwarded-For"); the login throttle keys on it. Default: off
+//	CONSOLE_TRUSTED_ORIGINS  comma-separated origins (https://console.example.com)
+//	                       allowed through the cross-origin check behind a Host-rewriting proxy
 //	CONSOLE_AUDIT_RETENTION_DAYS  days of key audit events to keep: unset = 90,
 //	                       0 = forever; negative or non-numeric fails Validate
 //	CONSOLE_{ADMIN,WRITE,READ,EVAL}_TOKENS  comma-separated API tokens per scope

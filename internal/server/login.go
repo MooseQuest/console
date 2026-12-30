@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -63,11 +64,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// Login CSRF: there is no session yet, so no token to check, but a
 	// cross-origin browser POST must not be able to sign the victim in.
 	// Requests without Origin/Sec-Fetch-Site (CLI, same-origin) pass.
-	if err := crossOrigin.Check(r); err != nil {
+	if err := s.crossOrigin.Check(r); err != nil {
 		s.csrfDeny(w, r, "POST /login", csrfReasonCrossOrigin)
 		return
 	}
-	key := clientKey(r)
+	key := s.clientKey(r)
 	if wait := s.throttle.Check(key); wait > 0 {
 		secs := int((wait + time.Second - 1) / time.Second)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
@@ -188,9 +189,26 @@ func (s *Server) cookie(r *http.Request, value string, maxAge int) *http.Cookie 
 	}
 }
 
-// clientKey is the throttle key: the connection's remote IP. X-Forwarded-For is
-// deliberately ignored because any client can forge it.
-func clientKey(r *http.Request) string {
+// clientKey is the throttle key. By default it is the connection's remote IP
+// and every forwarded header is ignored, because any client can forge them.
+// When CONSOLE_CLIENT_IP_HEADER names a header set by a trusted proxy, the key
+// is the IP in that header instead. For a comma-separated list such as
+// X-Forwarded-For the rightmost entry is used: it is the one the trusted proxy
+// appended, while earlier entries are client-supplied. A missing or unparsable
+// value falls back to the remote IP.
+func (s *Server) clientKey(r *http.Request) string {
+	if h := s.app.Config.ClientIPHeader; h != "" {
+		vals := r.Header.Values(h)
+		if len(vals) > 0 {
+			v := vals[len(vals)-1]
+			if i := strings.LastIndexByte(v, ','); i >= 0 {
+				v = v[i+1:]
+			}
+			if addr, err := netip.ParseAddr(strings.TrimSpace(v)); err == nil {
+				return addr.Unmap().String()
+			}
+		}
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr

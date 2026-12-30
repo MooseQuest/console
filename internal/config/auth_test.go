@@ -17,6 +17,8 @@ func clearAuthEnv(t *testing.T) {
 		t.Setenv("CONSOLE_"+s+"_TOKENS_FILE", "")
 	}
 	t.Setenv("CONSOLE_AUTH", "")
+	t.Setenv("CONSOLE_CLIENT_IP_HEADER", "")
+	t.Setenv("CONSOLE_TRUSTED_ORIGINS", "")
 }
 
 func TestAuthDefaults(t *testing.T) {
@@ -108,6 +110,34 @@ func TestTokensNeverRendered(t *testing.T) {
 	} {
 		if strings.Contains(out, secret) {
 			t.Fatalf("token leaked in %q", out)
+		}
+	}
+}
+
+func TestProxySettings(t *testing.T) {
+	clearAuthEnv(t)
+	if c := FromEnv(); c.ClientIPHeader != "" || len(c.TrustedOrigins) != 0 || c.Validate() != nil {
+		t.Fatalf("defaults must be off and valid: %+v", c)
+	}
+	t.Setenv("CONSOLE_CLIENT_IP_HEADER", " X-Forwarded-For ")
+	t.Setenv("CONSOLE_TRUSTED_ORIGINS", "https://console.example.com, http://localhost:8080")
+	c := FromEnv()
+	if c.ClientIPHeader != "X-Forwarded-For" || !reflect.DeepEqual(c.TrustedOrigins,
+		[]string{"https://console.example.com", "http://localhost:8080"}) {
+		t.Fatalf("parsed: %q %q", c.ClientIPHeader, c.TrustedOrigins)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("valid settings rejected: %v", err)
+	}
+	t.Setenv("CONSOLE_CLIENT_IP_HEADER", "Bad Header")
+	if err := FromEnv().Validate(); err == nil || !strings.Contains(err.Error(), "CONSOLE_CLIENT_IP_HEADER") {
+		t.Fatalf("want header error, got %v", err)
+	}
+	t.Setenv("CONSOLE_CLIENT_IP_HEADER", "")
+	for _, bad := range []string{"console.example.com", "https://console.example.com/path", "ftp://x"} {
+		t.Setenv("CONSOLE_TRUSTED_ORIGINS", bad)
+		if err := FromEnv().Validate(); err == nil || !strings.Contains(err.Error(), "CONSOLE_TRUSTED_ORIGINS") {
+			t.Errorf("%q: want origin error, got %v", bad, err)
 		}
 	}
 }

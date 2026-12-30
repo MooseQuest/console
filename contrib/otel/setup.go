@@ -11,7 +11,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 // EndpointEnv is the environment variable that activates the OTel recorder in
@@ -46,8 +46,10 @@ func New(ctx context.Context, cfg Config) (*Recorder, error) {
 		cfg.MetricInterval = 15 * time.Second
 	}
 
-	res, err := resource.Merge(resource.Default(), resource.NewWithAttributes(
-		semconv.SchemaURL,
+	// Schemaless, so the merge adopts the SDK's schema URL. Setting our own
+	// fails with a schema conflict whenever an SDK update moves to a newer
+	// semconv version than the one imported here.
+	res, err := resource.Merge(resource.Default(), resource.NewSchemaless(
 		semconv.ServiceName(cfg.ServiceName),
 		semconv.ServiceVersion(cfg.Version),
 	))

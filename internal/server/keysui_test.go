@@ -521,7 +521,7 @@ func TestKeysPagesCSPAndMarkup(t *testing.T) {
 		"created": e.uiPost(c, tok, "/keys", url.Values{"name": {"p"}, "scope": {"read"}}),
 		"confirm": e.uiPost(c, tok, "/keys/"+id+"/revoke", nil),
 	}
-	wantCSP := "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"
+	wantCSP := "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"
 	inline := regexp.MustCompile(`(?i)<script(\s[^>]*)?>\s*[^<\s]|\son[a-z]+=|\sstyle=|hx-on`)
 	for name, rr := range pages {
 		b := rr.Body.String()

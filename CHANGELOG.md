@@ -6,6 +6,12 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
+### Security
+- The dashboard no longer loads htmx from `unpkg.com`. htmx 2.0.11 (was 2.0.4)
+  is embedded in the binary and served with an integrity hash, and the
+  Content-Security-Policy now allows scripts only from Console itself. The
+  dashboard also works without internet access.
+
 ### Added
 - `POST /api/components/{key}/result` (needs a `write` token) lets an external
   job push a component's state and message. Input is validated strictly, the

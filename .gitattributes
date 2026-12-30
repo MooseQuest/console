@@ -1,0 +1,3 @@
+# Vendored scripts are served with a Subresource Integrity hash, so their bytes
+# must not change on checkout (Windows would otherwise convert line endings).
+*.min.js -text

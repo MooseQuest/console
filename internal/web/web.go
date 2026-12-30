@@ -11,7 +11,8 @@ import "embed"
 //go:embed templates/*.html
 var Templates embed.FS
 
-// Static holds the dashboard's static assets (CSS, and later a vendored htmx).
+// Static holds the dashboard's static assets (CSS, scripts and the vendored
+// htmx; see docs/security/supply-chain.md for how to update it).
 // Serve it with http.FileServerFS under a /static/ prefix.
 //
 //go:embed static

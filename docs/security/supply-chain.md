@@ -191,26 +191,30 @@ rule" for running plugin binaries, and the planned checksum verification
 
 ---
 
-## htmx CDN risk and the vendor + SRI plan
+## Vendored htmx
 
-The dashboard currently loads htmx from a CDN
-(`https://unpkg.com/htmx.org/...`). This has two risks:
+The dashboard uses [htmx](https://htmx.org) (0BSD), embedded in the binary from
+`internal/web/static/htmx-<version>.min.js`. Up to v0.8.1 it was loaded from
+`unpkg.com` without an integrity check, so a tampered CDN file could have run
+in an operator's signed-in session, and the dashboard's live controls did not
+work without internet access.
 
-1. **Integrity.** If the CDN serves a tampered file (supply-chain compromise
-   of the CDN or the package), every browser loading the dashboard would
-   execute attacker-controlled JavaScript.
-2. **Availability.** The dashboard is unavailable if the CDN is unreachable —
-   a concern for air-gapped or network-restricted deployments.
+Dependabot does not track this file. To update it:
 
-**Current state:** 🔜 Planned. The mitigation is to vendor htmx into
-`internal/web/static/` (already embedded via `embed`) and serve it from the
-Console binary itself, with a Subresource Integrity (SRI) hash in the
-`<script>` tag as a belt-and-suspenders check. The server's CSP is tightened
-at the same time — dropping the CDN exception (see
-[runtime-hardening.md §5](runtime-hardening.md#5-security-headers)).
+1. Download the npm package for the new version and check it against the
+   `dist.integrity` value in the npm registry. Compare `dist/htmx.min.js` with
+   the same file at the matching tag in the htmx repository.
+2. Add it as `internal/web/static/htmx-<version>.min.js` and delete the old
+   file. The version in the name keeps a cached copy from failing the new hash.
+3. Update `src` and `integrity` in `internal/web/templates/base.html`. Compute
+   the hash with:
 
-Until this lands, operators who require strict integrity controls should
-audit the htmx version in use.
+   ```bash
+   openssl dgst -sha384 -binary internal/web/static/htmx-<version>.min.js | base64
+   ```
+
+4. Run `go test ./internal/web`, which fails if the hash and file differ, then
+   try a flag toggle and a status check in a browser.
 
 ---
 
@@ -241,5 +245,5 @@ audit the htmx version in use.
 - [ ] Run `govulncheck ./...` against `main`; triage any new findings.
 - [ ] Review the Go toolchain version in use; upgrade if a security patch has
   been issued (see [go.dev/security](https://go.dev/security/)).
-- [ ] Check the htmx version currently loaded from CDN against the upstream
-  release page for any reported security issues.
+- [ ] Check the vendored htmx version against the upstream release page and
+  [update it](#vendored-htmx) if there is a security fix.

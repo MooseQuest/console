@@ -167,8 +167,7 @@ func (s *Server) chain(mux *http.ServeMux) http.Handler {
 
 // securityHeaders sets conservative response headers on every response:
 // nosniff, deny framing (clickjacking), a restrictive referrer policy, and a
-// CSP that allows the embedded static assets plus the (currently CDN-loaded)
-// htmx script. Tighten the CSP once htmx is vendored.
+// CSP that allows only the embedded static assets.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -177,7 +176,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		h.Set("Content-Security-Policy",
-			"default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+			"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
 		next.ServeHTTP(w, r)
 	})
 }

@@ -90,6 +90,7 @@ func (s *Server) Routes() {
 	s.handleFunc("PUT /api/components/{key}", s.handleUpdateComponent)
 	s.handleFunc("DELETE /api/components/{key}", s.handleDeleteComponent)
 	s.handleFunc("POST /api/components/{key}/check", s.handleCheckComponent)
+	s.handleFunc("POST /api/components/{key}/result", s.handlePushResult)
 
 	// Admin API for managed keys and the audit log (see authkeys.go).
 	s.handleFunc("POST /api/auth/keys", s.handleCreateKey)

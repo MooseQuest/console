@@ -45,3 +45,12 @@ groups:
         annotations:
           summary: "Console store operation {{ $labels.op }} is erroring"
           description: "Store op {{ $labels.op }} has returned errors continuously for 5 minutes."
+
+      - alert: ConsoleNotifyErrors
+        expr: sum by (sink) (rate(console_notify_sent_total{outcome="error"}[10m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Console notifications to {{ $labels.sink }} are failing"
+          description: "Sink {{ $labels.sink }} has returned delivery errors continuously for 10 minutes; alerts may not be reaching you."

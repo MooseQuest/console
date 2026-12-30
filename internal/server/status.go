@@ -1,9 +1,13 @@
 package server
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/moosequest/console/internal/core"
+	"github.com/moosequest/console/internal/status"
 )
 
 // handleHealth returns the aggregate status snapshot.
@@ -82,5 +86,56 @@ func (s *Server) handleCheckComponent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	check := s.app.Status.Run(r.Context(), comp)
+	writeJSON(w, http.StatusOK, check)
+}
+
+// maxResultBodyBytes caps a pushed result body; the message is capped lower by
+// status.MaxIngestMessage.
+const maxResultBodyBytes = 8 << 10
+
+// resultRequest is the body of POST /api/components/{key}/result. CheckedAt is
+// accepted only so a client that sends it is not rejected; it is ignored, and
+// the stored time is always the server's.
+type resultRequest struct {
+	State     *int            `json:"state"`
+	Message   string          `json:"message"`
+	CheckedAt json.RawMessage `json:"checked_at"`
+}
+
+// handlePushResult records an externally pushed result for an existing
+// component and returns the stored core.Check.
+func (s *Server) handlePushResult(w http.ResponseWriter, r *http.Request) {
+	var req resultRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxResultBodyBytes))
+	dec.DisallowUnknownFields()
+	err := dec.Decode(&req)
+	if err == nil {
+		// Reject trailing content after the object.
+		if _, terr := dec.Token(); terr != io.EOF {
+			err = errors.New("trailing data")
+		}
+	}
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, errBody{Error: "request body too large"})
+			return
+		}
+		badRequest(w, "invalid result JSON")
+		return
+	}
+	if req.State == nil {
+		badRequest(w, "state is required (0..3)")
+		return
+	}
+	check, err := s.app.Status.Ingest(r.Context(), r.PathValue("key"), core.HealthState(*req.State), req.Message)
+	if err != nil {
+		if errors.Is(err, status.ErrInvalidIngest) {
+			badRequest(w, err.Error())
+			return
+		}
+		writeError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, check)
 }

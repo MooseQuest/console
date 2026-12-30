@@ -48,6 +48,7 @@ HTTP for now).
 | `PUT` | `/api/components/{key}` | `write` | Update a component |
 | `DELETE` | `/api/components/{key}` | `write` | Delete a component |
 | `POST` | `/api/components/{key}/check` | `write` | Run a check now |
+| `POST` | `/api/components/{key}/result` | `write` | Push a result for a component |
 | `POST` | `/api/auth/keys` | `admin` | Create a managed key (token shown once) |
 | `GET` | `/api/auth/keys` | `admin` | List managed keys |
 | `DELETE` | `/api/auth/keys/{id}` | `admin` | Revoke a managed key |
@@ -411,6 +412,36 @@ curl -X POST localhost:8080/api/components/api/check
 ```
 
 See [status](status.md) for provider config and the state mapping.
+
+### `POST /api/components/{key}/result`
+
+Record a result that an external job pushes, instead of Console probing the
+component. The component must already exist (create it first); an unknown key
+returns `404`. The push goes through the same path as a check: the previous
+state is read, the result is stored, and a transition to `down` or `degraded`,
+or a recovery, fires the same notification event.
+
+```bash
+curl -X POST localhost:8080/api/components/job.nightly/result \
+  -H "Authorization: Bearer $CONSOLE_TOKEN" \
+  -d '{"state":3,"message":"nightly export failed"}'
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `state` | integer, required | `0` unknown, `1` operational, `2` degraded, `3` down |
+| `message` | string, optional | At most 1024 bytes |
+
+The body is decoded strictly: an unknown field, trailing data after the JSON
+object, a missing or out-of-range `state`, or an oversize `message` returns
+`400`; a body over 8 KiB returns `413`. The check time is always the server's
+clock. A `checked_at` in the body is tolerated but ignored, so a client cannot
+backdate or future-date a result. The response is the stored `core.Check`.
+
+A scheduled or manual check records a new result for the component, and that
+result replaces the pushed one as the latest state. This includes a component
+whose provider is unknown, which records `unknown`. Only run checks against a
+pushed component when you want them to take precedence over the push.
 
 ## Integrating from app code
 

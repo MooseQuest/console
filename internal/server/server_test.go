@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/moosequest/console/internal/app"
 	"github.com/moosequest/console/internal/core"
@@ -297,4 +298,74 @@ func readAll(t *testing.T, resp *http.Response) string {
 		t.Fatalf("read body: %v", err)
 	}
 	return string(b)
+}
+
+func TestPushResult(t *testing.T) {
+	srv, a := newTestServer(t)
+	resp := do(t, http.MethodPost, srv.URL+"/api/components", core.Component{Key: "job.nightly", Name: "Nightly", Provider: "push"})
+	resp.Body.Close()
+	url := srv.URL + "/api/components/job.nightly/result"
+
+	// Valid push; a client-supplied future checked_at is ignored.
+	future := time.Now().UTC().Add(48 * time.Hour).Format(time.RFC3339)
+	resp = do(t, http.MethodPost, url, map[string]any{"state": 3, "message": "backup failed", "checked_at": future})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("push: got %d, want 200", resp.StatusCode)
+	}
+	var check core.Check
+	decodeBody(t, resp, &check)
+	if check.CheckedAt.After(time.Now().UTC().Add(time.Minute)) {
+		t.Fatalf("checked_at = %v, client time was honored", check.CheckedAt)
+	}
+	latest, err := a.Store.LatestCheck(context.Background(), "job.nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.State != core.StateDown || latest.Message != "backup failed" {
+		t.Fatalf("latest = %+v", latest)
+	}
+
+	// A later push wins over the earlier one despite the earlier "future" claim.
+	resp = do(t, http.MethodPost, url, map[string]any{"state": 1, "message": "ok"})
+	resp.Body.Close()
+	latest, _ = a.Store.LatestCheck(context.Background(), "job.nightly")
+	if latest.State != core.StateOperational {
+		t.Fatalf("latest after second push = %+v", latest)
+	}
+
+	bad := map[string]string{
+		"state too high":   `{"state":4}`,
+		"state negative":   `{"state":-1}`,
+		"state missing":    `{"message":"x"}`,
+		"state not number": `{"state":"down"}`,
+		"oversize message": `{"state":1,"message":"` + strings.Repeat("x", 2000) + `"}`,
+		"unknown field":    `{"state":1,"bogus":true}`,
+		"trailing data":    `{"state":1} {"state":3}`,
+		"empty body":       ``,
+	}
+	for name, body := range bad {
+		resp, err := http.Post(url, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400", name, resp.StatusCode)
+		}
+	}
+
+	big, err := http.Post(url, "application/json", strings.NewReader(`{"state":1,"message":"`+strings.Repeat("x", 9000)+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	big.Body.Close()
+	if big.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversize body: got %d, want 413", big.StatusCode)
+	}
+
+	resp = do(t, http.MethodPost, srv.URL+"/api/components/nope/result", map[string]any{"state": 1})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown component: got %d, want 404", resp.StatusCode)
+	}
 }

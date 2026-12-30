@@ -438,8 +438,10 @@ object, a missing or out-of-range `state`, or an oversize `message` returns
 clock. A `checked_at` in the body is tolerated but ignored, so a client cannot
 backdate or future-date a result. The response is the stored `core.Check`.
 
-Scheduled or manual checks still run the component's configured provider, so
-give a pushed component a provider that does not overwrite the pushed state.
+A scheduled or manual check records a new result for the component, and that
+result replaces the pushed one as the latest state. This includes a component
+whose provider is unknown, which records `unknown`. Only run checks against a
+pushed component when you want them to take precedence over the push.
 
 ## Integrating from app code
 

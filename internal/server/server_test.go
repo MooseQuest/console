@@ -354,6 +354,15 @@ func TestPushResult(t *testing.T) {
 		}
 	}
 
+	big, err := http.Post(url, "application/json", strings.NewReader(`{"state":1,"message":"`+strings.Repeat("x", 9000)+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	big.Body.Close()
+	if big.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversize body: got %d, want 413", big.StatusCode)
+	}
+
 	resp = do(t, http.MethodPost, srv.URL+"/api/components/nope/result", map[string]any{"state": 1})
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {

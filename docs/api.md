@@ -444,7 +444,8 @@ The body is decoded strictly: an unknown field, trailing data after the JSON
 object, a missing or out-of-range `state`, or an oversize `message` returns
 `400`; a body over 8 KiB returns `413`. The check time is always the server's
 clock. A `checked_at` in the body is tolerated but ignored, so a client cannot
-backdate or future-date a result. The response is the stored `core.Check`.
+backdate or future-date a result. The response is the stored `core.Check`. If
+the result cannot be stored, the response is `500`; push it again.
 
 A scheduled or manual check records a new result for the component, and that
 result replaces the pushed one as the latest state. This includes a component

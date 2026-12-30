@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -138,6 +139,32 @@ func TestProxySettings(t *testing.T) {
 		t.Setenv("CONSOLE_TRUSTED_ORIGINS", bad)
 		if err := FromEnv().Validate(); err == nil || !strings.Contains(err.Error(), "CONSOLE_TRUSTED_ORIGINS") {
 			t.Errorf("%q: want origin error, got %v", bad, err)
+		}
+	}
+}
+
+// Origins are compared as exact strings, so other spellings of the same origin
+// must be stored in the form browsers send.
+func TestTrustedOriginsNormalized(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://console.example.com/":     "https://console.example.com",
+		"HTTPS://Console.Example.com":      "https://console.example.com",
+		"https://console.example.com:443":  "https://console.example.com",
+		"http://console.example.com:80/":   "http://console.example.com",
+		"https://console.example.com:8443": "https://console.example.com:8443",
+		"http://console.example.com:443":   "http://console.example.com:443",
+		"http://[::1]:8080":                "http://[::1]:8080",
+	} {
+		t.Setenv("CONSOLE_TRUSTED_ORIGINS", in)
+		c := FromEnv()
+		if err := c.Validate(); err != nil {
+			t.Errorf("%q rejected: %v", in, err)
+		}
+		if len(c.TrustedOrigins) != 1 || c.TrustedOrigins[0] != want {
+			t.Errorf("%q = %q, want %q", in, c.TrustedOrigins, want)
+		}
+		if err := http.NewCrossOriginProtection().AddTrustedOrigin(c.TrustedOrigins[0]); err != nil {
+			t.Errorf("%q not accepted by net/http: %v", in, err)
 		}
 	}
 }

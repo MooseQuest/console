@@ -205,7 +205,7 @@ func (s *Server) clientKey(r *http.Request) string {
 				v = v[i+1:]
 			}
 			if addr, err := netip.ParseAddr(strings.TrimSpace(v)); err == nil {
-				return addr.Unmap().String()
+				return addr.WithZone("").Unmap().String()
 			}
 		}
 	}

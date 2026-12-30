@@ -124,7 +124,7 @@ reachable solely through that proxy and the proxy **overwrites or appends to**
 the header: if clients can reach Console directly, or the proxy passes a
 client-supplied value through, an attacker can pick a fresh key per attempt and
 defeat the throttle. For a comma-separated list the rightmost entry (the one the
-trusted proxy appended) is used; a missing or invalid value falls back to the
+trusted proxy appended) is used, which assumes exactly one trusted proxy hop: behind a chain (for example a CDN in front of a reverse proxy) the rightmost entry is the inner proxy and all clients share one bucket, so use a header the outermost proxy sets from the real peer address instead. A missing or invalid value falls back to the
 peer address. The setting affects only the login throttle. Also apply rate
 limiting at the proxy, and use long random tokens (the generated ones are
 256-bit, so guessing is not practical regardless).

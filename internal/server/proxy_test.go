@@ -119,3 +119,22 @@ func TestHostRewritingProxyNeedsTrustedOrigin(t *testing.T) {
 		t.Fatalf("other origin = %d, want 403", bad.Code)
 	}
 }
+
+func TestClientKeyNormalizes(t *testing.T) {
+	e := newLoginEnv(t, config.Config{ClientIPHeader: "X-Forwarded-For"})
+	cases := map[string]string{
+		"198.51.100.7,":             "192.0.2.1",
+		"":                          "192.0.2.1",
+		"::ffff:198.51.100.7":       "198.51.100.7",
+		"fe80::1%eth0":              "fe80::1",
+		"203.0.113.9, 198.51.100.8": "198.51.100.8",
+	}
+	for in, want := range cases {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.RemoteAddr = "192.0.2.1:9999"
+		req.Header.Set("X-Forwarded-For", in)
+		if got := e.srv.clientKey(req); got != want {
+			t.Errorf("XFF %q: got %q want %q", in, got, want)
+		}
+	}
+}

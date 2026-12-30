@@ -6,6 +6,26 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
+### Security
+- Floor raised to **Go 1.26.12**, which clears stdlib advisories GO-2026-6859
+  (`net/http`: remote HTTP/1 server crash through a `MaxBytesReader` header
+  race), GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051,
+  and GO-2026-7052.
+- `golang.org/x/net` updated to v0.65.0 (GO-2026-6860, GO-2026-6866,
+  GO-2026-7051).
+- Postgres plugin: `pgx` updated to v5.14.1. The most serious fix is
+  GHSA-w722-7wvf-5whx (high): `sslmode=verify-ca` without a root certificate
+  accepted a certificate for any host name. Also fixes GHSA-xj8m-whmx-jxhc,
+  GHSA-6h54-xp68-7vc5, and GHSA-m6r9-8553-h4xj.
+
+### Changed
+- Postgres plugin: a DSN with `sslmode=verify-ca` and no root certificate now
+  also checks the host name, so a mismatched host fails to connect. Set
+  `sslrootcert` to keep the previous `verify-ca` behavior. PostgreSQL 14 is no
+  longer supported by `pgx`.
+- Dependencies updated: `modernc.org/sqlite` v1.64.0, `grpc` v1.86.0, MCP
+  `go-sdk` v1.9.1, and OpenTelemetry v1.48.0 (`contrib/otel`).
+
 ### Added
 
 - `console-plugin-ntfy`: a notifier that publishes events to an ntfy topic

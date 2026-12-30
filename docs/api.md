@@ -372,13 +372,21 @@ curl -X POST localhost:8080/api/components \
         "key": "api",
         "name": "Public API",
         "provider": "http",
+        "group": "public",
+        "labels": { "team.owner": "platform", "tier": "1" },
         "config": { "url": "https://example.com/health", "expect_status": "200", "timeout": "2s" }
       }'
 ```
 
+`group` (a free-form string) and `labels` (a map of string key/value tags) are
+optional and omitted from responses when empty. Labels are not secret and are
+never redacted; use dotted key prefixes such as `team.owner` to namespace them.
+Existing databases gain the columns automatically on startup.
+
 ### `GET /api/components/{key}` · `PUT /api/components/{key}` · `DELETE /api/components/{key}`
 
-Get, replace, or delete a component by key (`404` if absent).
+Get, replace, or delete a component by key (`404` if absent). `PUT` replaces
+the whole component, so include `group` and `labels` or they are cleared.
 
 Component `config` secrets are write-only. A config key is secret if its
 lowercase name contains `token`, `secret`, `key`, `password`, `credential`,

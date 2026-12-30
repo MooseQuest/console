@@ -314,3 +314,76 @@ func TestPing(t *testing.T) {
 		t.Fatalf("ping: %v", err)
 	}
 }
+
+func TestComponentGroupAndLabels(t *testing.T) {
+	st, ctx := setup(t)
+
+	in := core.Component{
+		Key: "g1", Name: "G1", Provider: "http",
+		Group:  "payments",
+		Labels: map[string]string{"team.owner": "platform", "tier": "1"},
+	}
+	if err := st.CreateComponent(ctx, in); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	got, err := st.GetComponent(ctx, "g1")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.Group != "payments" || len(got.Labels) != 2 || got.Labels["team.owner"] != "platform" {
+		t.Fatalf("roundtrip: group=%q labels=%v", got.Group, got.Labels)
+	}
+
+	got.Group = "billing"
+	got.Labels = map[string]string{"tier": "2"}
+	if err := st.UpdateComponent(ctx, got); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	got, _ = st.GetComponent(ctx, "g1")
+	if got.Group != "billing" || len(got.Labels) != 1 || got.Labels["tier"] != "2" {
+		t.Fatalf("after update: group=%q labels=%v", got.Group, got.Labels)
+	}
+
+	if err := st.CreateComponent(ctx, core.Component{Key: "plain", Name: "Plain"}); err != nil {
+		t.Fatal(err)
+	}
+	plain, _ := st.GetComponent(ctx, "plain")
+	if plain.Group != "" || plain.Labels != nil {
+		t.Fatalf("plain: group=%q labels=%v", plain.Group, plain.Labels)
+	}
+}
+
+// TestMigrateLegacyComponentsKeepsData recreates the components table as older
+// releases had it (no group or labels), seeds a row, and re-opens the store.
+func TestMigrateLegacyComponentsKeepsData(t *testing.T) {
+	st, ctx := setup(t)
+	dsn := os.Getenv("CONSOLE_TEST_POSTGRES_DSN")
+
+	for _, q := range []string{
+		`ALTER TABLE components DROP COLUMN grp`,
+		`ALTER TABLE components DROP COLUMN labels`,
+		`INSERT INTO components (key, name, description, provider, config, created_at, updated_at)
+		 VALUES ('old', 'Old API', 'pre-upgrade', 'http', '{"url":"https://example.com"}', now(), now())`,
+	} {
+		if _, err := st.db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+
+	// Open twice: the migration must be idempotent.
+	for i := 0; i < 2; i++ {
+		st2, err := Open(ctx, dsn)
+		if err != nil {
+			t.Fatalf("reopen #%d: %v", i, err)
+		}
+		got, err := st2.GetComponent(ctx, "old")
+		if err != nil {
+			t.Fatalf("get #%d: %v", i, err)
+		}
+		if got.Name != "Old API" || got.Description != "pre-upgrade" || got.Config["url"] != "https://example.com" ||
+			got.Group != "" || got.Labels != nil {
+			t.Fatalf("legacy row changed: %+v", got)
+		}
+		st2.Close()
+	}
+}

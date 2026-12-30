@@ -25,6 +25,18 @@ include breaking changes to the API and plugin protocol.
 - `CONSOLE_TRUSTED_ORIGINS`: origins allowed through the dashboard cross-origin
   check when a proxy rewrites `Host`, which previously made every dashboard
   POST (including login) fail with `403`.
+- Components accept an optional `group` string and an optional `labels` map of
+  string key/value tags, over the HTTP API, the plugin store protocol (fields 8
+  and 9) and both built-in stores. Both fields are omitted from JSON when empty,
+  so existing clients and payloads are unaffected. Labels are never redacted;
+  dotted key prefixes (for example `team.owner`) are the interim namespacing
+  convention.
+- Existing SQLite and Postgres databases gain the new columns in place on
+  startup (idempotent, no data loss).
+
+Note: `PUT /api/components/{key}` replaces the whole component, so a client
+that updates a component must send `group` and `labels` back or they are
+cleared. The MCP `add_component` tool and the CLI do not set them yet.
 
 ## [0.8.1] - 2026-12-30
 

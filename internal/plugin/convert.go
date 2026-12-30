@@ -70,6 +70,8 @@ func componentToProto(c core.Component) *proto.Component {
 		Description:       c.Description,
 		Provider:          c.Provider,
 		Config:            c.Config,
+		Group:             c.Group,
+		Labels:            c.Labels,
 		CreatedAtUnixNano: nanos(c.CreatedAt),
 		UpdatedAtUnixNano: nanos(c.UpdatedAt),
 	}
@@ -82,6 +84,8 @@ func componentFromProto(p *proto.Component) core.Component {
 		Description: p.Description,
 		Provider:    p.Provider,
 		Config:      p.Config,
+		Group:       p.Group,
+		Labels:      p.Labels,
 		CreatedAt:   fromNanos(p.CreatedAtUnixNano),
 		UpdatedAt:   fromNanos(p.UpdatedAtUnixNano),
 	}

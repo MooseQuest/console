@@ -102,6 +102,31 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)
 	}
+	return addMissingColumns(ctx, db)
+}
+
+// addMissingColumns brings a database created by an older release up to the
+// current schema. SQLite has no ADD COLUMN IF NOT EXISTS, so each column is
+// checked first; the migration is idempotent and never rewrites existing rows.
+func addMissingColumns(ctx context.Context, db *sql.DB) error {
+	adds := []struct{ table, column, ddl string }{
+		{"components", "grp", `ALTER TABLE components ADD COLUMN grp TEXT NOT NULL DEFAULT ''`},
+		{"components", "labels", `ALTER TABLE components ADD COLUMN labels TEXT NOT NULL DEFAULT '{}'`},
+	}
+	for _, a := range adds {
+		var n int
+		err := db.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, a.table, a.column).Scan(&n)
+		if err != nil {
+			return fmt.Errorf("migrate schema: inspect %s: %w", a.table, err)
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, a.ddl); err != nil {
+			return fmt.Errorf("migrate schema: add %s.%s: %w", a.table, a.column, err)
+		}
+	}
 	return nil
 }
 
@@ -331,10 +356,14 @@ func (s *Store) CreateComponent(ctx context.Context, c core.Component) error {
 	if err != nil {
 		return err
 	}
+	labels, err := marshalConfig(c.Labels)
+	if err != nil {
+		return err
+	}
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO components (key, name, description, provider, config, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		c.Key, c.Name, c.Description, c.Provider, config,
+		`INSERT INTO components (key, name, description, provider, config, grp, labels, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.Key, c.Name, c.Description, c.Provider, config, c.Group, labels,
 		fmtTime(c.CreatedAt), fmtTime(c.UpdatedAt))
 	if isUnique(err) {
 		return fmt.Errorf("component %q: %w", c.Key, core.ErrConflict)
@@ -348,7 +377,7 @@ func (s *Store) CreateComponent(ctx context.Context, c core.Component) error {
 // GetComponent returns the component with the given key, or core.ErrNotFound.
 func (s *Store) GetComponent(ctx context.Context, key string) (core.Component, error) {
 	row := s.rdb.QueryRowContext(ctx,
-		`SELECT key, name, description, provider, config, created_at, updated_at
+		`SELECT key, name, description, provider, config, grp, labels, created_at, updated_at
 		 FROM components WHERE key = ?`, key)
 	c, err := scanComponent(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -363,7 +392,7 @@ func (s *Store) GetComponent(ctx context.Context, key string) (core.Component, e
 // ListComponents returns all components ordered by key.
 func (s *Store) ListComponents(ctx context.Context) ([]core.Component, error) {
 	rows, err := s.rdb.QueryContext(ctx,
-		`SELECT key, name, description, provider, config, created_at, updated_at
+		`SELECT key, name, description, provider, config, grp, labels, created_at, updated_at
 		 FROM components ORDER BY key`)
 	if err != nil {
 		return nil, fmt.Errorf("list components: %w", err)
@@ -389,10 +418,14 @@ func (s *Store) UpdateComponent(ctx context.Context, c core.Component) error {
 	if err != nil {
 		return err
 	}
+	labels, err := marshalConfig(c.Labels)
+	if err != nil {
+		return err
+	}
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE components SET name = ?, description = ?, provider = ?, config = ?, updated_at = ?
+		`UPDATE components SET name = ?, description = ?, provider = ?, config = ?, grp = ?, labels = ?, updated_at = ?
 		 WHERE key = ?`,
-		c.Name, c.Description, c.Provider, config, fmtTime(c.UpdatedAt), c.Key)
+		c.Name, c.Description, c.Provider, config, c.Group, labels, fmtTime(c.UpdatedAt), c.Key)
 	if err != nil {
 		return fmt.Errorf("update component: %w", err)
 	}
@@ -413,10 +446,11 @@ func scanComponent(sc scanner) (core.Component, error) {
 	var (
 		c       core.Component
 		config  string
+		labels  string
 		created string
 		updated string
 	)
-	if err := sc.Scan(&c.Key, &c.Name, &c.Description, &c.Provider, &config,
+	if err := sc.Scan(&c.Key, &c.Name, &c.Description, &c.Provider, &config, &c.Group, &labels,
 		&created, &updated); err != nil {
 		return core.Component{}, err
 	}
@@ -425,6 +459,9 @@ func scanComponent(sc scanner) (core.Component, error) {
 		return core.Component{}, err
 	}
 	c.Config = cfg
+	if c.Labels, err = unmarshalConfig(labels); err != nil {
+		return core.Component{}, err
+	}
 	if c.CreatedAt, err = parseTime(created); err != nil {
 		return core.Component{}, err
 	}

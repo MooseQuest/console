@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS components (
 	description TEXT NOT NULL DEFAULT '',
 	provider    TEXT NOT NULL DEFAULT '',
 	config      TEXT NOT NULL DEFAULT '{}', -- JSON object of string->string
+	grp         TEXT NOT NULL DEFAULT '',   -- optional group ("group" is reserved)
+	labels      TEXT NOT NULL DEFAULT '{}', -- JSON object of string->string
 	created_at  TEXT NOT NULL,
 	updated_at  TEXT NOT NULL
 );

@@ -20,9 +20,16 @@ CREATE TABLE IF NOT EXISTS components (
 	description TEXT NOT NULL DEFAULT '',
 	provider    TEXT NOT NULL DEFAULT '',
 	config      JSONB, -- JSON object of string->string
+	grp         TEXT NOT NULL DEFAULT '', -- optional group ("group" is reserved)
+	labels      JSONB, -- JSON object of string->string
 	created_at  TIMESTAMPTZ NOT NULL,
 	updated_at  TIMESTAMPTZ NOT NULL
 );
+
+-- Databases created by an older release lack these columns; add them in place
+-- without touching existing rows. Idempotent, so it runs on every open.
+ALTER TABLE components ADD COLUMN IF NOT EXISTS grp TEXT NOT NULL DEFAULT '';
+ALTER TABLE components ADD COLUMN IF NOT EXISTS labels JSONB;
 
 CREATE TABLE IF NOT EXISTS checks (
 	id         BIGSERIAL PRIMARY KEY,

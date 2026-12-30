@@ -4,6 +4,15 @@ All notable changes to Console are documented here. This project adheres to
 [Semantic Versioning](https://semver.org). While on `0.x`, minor releases may
 include breaking changes to the API and plugin protocol.
 
+## [Unreleased]
+
+### Added
+
+- `console healthz` probes `GET /healthz` and exits non-zero when the server is
+  unhealthy; the container image now declares a `HEALTHCHECK` that uses it.
+- `ConsoleNotifyErrors` alert rule for failing notification sinks
+  (`console_notify_sent_total{outcome="error"}`).
+
 ## [0.8.0] - 2026-10-30
 
 ### BREAKING

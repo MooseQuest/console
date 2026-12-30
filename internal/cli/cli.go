@@ -72,6 +72,7 @@ Commands:
   qr          Show a QR code to open the dashboard on your phone
   mcp         Serve Console over the Model Context Protocol (for AI agents)
   auth        Generate API tokens, manage stored keys and the audit trail
+  healthz     Probe a running server's /healthz (exit 0 if healthy); for HEALTHCHECK
   version     Print the version
   help        Show this help
 
@@ -129,6 +130,8 @@ func (c *cli) run(args []string) error {
 		return c.cmdMCP(rest, cfg)
 	case "auth":
 		return c.cmdAuth(rest, cfg)
+	case "healthz":
+		return c.cmdHealthz(rest, cfg)
 	case "version", "--version", "-v":
 		fmt.Printf("console %s\n", c.resolveVersion())
 		return nil

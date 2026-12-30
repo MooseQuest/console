@@ -35,8 +35,9 @@ if [ -n "$hc" ]; then
     echo "FAIL: Dockerfile HEALTHCHECK must not use /api/health"
     fail=1
   fi
-  if ! grep -q "/healthz" <<<"$hc"; then
-    echo "FAIL: Dockerfile HEALTHCHECK must probe /healthz"
+  # Either a literal /healthz URL or the binary's own `healthz` subcommand.
+  if ! grep -q "healthz" <<<"$hc"; then
+    echo "FAIL: Dockerfile HEALTHCHECK must probe /healthz (URL or the healthz subcommand)"
     fail=1
   fi
 fi

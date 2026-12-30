@@ -57,4 +57,11 @@ func TestCmdHealthz(t *testing.T) {
 	if err := c.cmdHealthz([]string{"-url", ok.URL + "/nope"}, cfg); err == nil {
 		t.Error("404: want error")
 	}
+	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, ok.URL+"/healthz", http.StatusFound)
+	}))
+	defer redir.Close()
+	if err := c.cmdHealthz([]string{"-url", redir.URL + "/healthz"}, cfg); err == nil {
+		t.Error("redirect to a healthy server: want error")
+	}
 }

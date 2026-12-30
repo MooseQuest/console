@@ -42,7 +42,11 @@ func (c *cli) cmdHealthz(args []string, cfg config.Config) error {
 	if target == "" {
 		target = healthzURL(*addr)
 	}
-	return probeHealthz(context.Background(), http.DefaultClient, target, *timeout)
+	// Do not follow redirects: only a direct 200 counts as healthy.
+	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	return probeHealthz(context.Background(), hc, target, *timeout)
 }
 
 // healthzURL turns a listen address into a loopback-reachable /healthz URL.

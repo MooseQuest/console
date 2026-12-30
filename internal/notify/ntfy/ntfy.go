@@ -90,8 +90,8 @@ func priorityFor(et core.EventType) int {
 	}
 }
 
-// tagsFor returns the ntfy tags (emoji short codes) for an event type, plus the
-// component or flag name when present.
+// tagsFor returns the ntfy tags: an emoji short code for the event type, plus
+// the event type itself.
 func tagsFor(ev core.Event) []string {
 	var tags []string
 	switch ev.Type {

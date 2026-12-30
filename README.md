@@ -155,7 +155,7 @@ A **snapshot** aggregates the latest check per component into one overall health
 
 ### Notifications
 
-Console emits **events** on meaningful changes — a component going **down**, **degraded**, or **recovered**, and any **flag change** — and fans them out to **notifier plugins** listed in `CONSOLE_NOTIFY_PLUGINS` (you can run several at once). Six ship today: `console-plugin-slack` and `console-plugin-discord` (Incoming/channel Webhook, no bot token), `console-plugin-webhook` (POSTs each event as JSON, with an optional `X-Webhook-Secret`), `console-plugin-email` (SMTP), and `console-plugin-pagerduty` (Events API v2 — triggers on down/degraded, resolves on recovery), and `console-plugin-ntfy` (publishes to an ntfy topic; priority follows severity). Point `CONSOLE_NOTIFY_PLUGINS` at the sinks you want and you'll get alerts when a monitored service breaks or a flag is toggled.
+Console emits **events** on meaningful changes — a component going **down**, **degraded**, or **recovered**, and any **flag change** — and fans them out to **notifier plugins** listed in `CONSOLE_NOTIFY_PLUGINS` (you can run several at once). Six ship today: `console-plugin-slack` and `console-plugin-discord` (Incoming/channel Webhook, no bot token), `console-plugin-webhook` (POSTs each event as JSON, with an optional `X-Webhook-Secret`), `console-plugin-email` (SMTP), `console-plugin-pagerduty` (Events API v2 — triggers on down/degraded, resolves on recovery), and `console-plugin-ntfy` (publishes to an ntfy topic; priority follows severity). Point `CONSOLE_NOTIFY_PLUGINS` at the sinks you want and you'll get alerts when a monitored service breaks or a flag is toggled.
 
 ## CLI
 
@@ -281,7 +281,7 @@ launches and talks to over gRPC (the Terraform model), so you add a capability b
 dropping a binary, with no core recompile. **All four seams** (storage, status,
 notify, LLM) are plugins, and most have several to choose from; the core ships
 with sensible built-in defaults (SQLite storage, the `http` status provider) so
-it runs with zero plugins. Twelve ship today: **store** — `postgres`; **status** —
+it runs with zero plugins. Thirteen ship today: **store** — `postgres`; **status** —
 `cloudflare`, `heroku`, `sentry`; **notify** — `slack`, `discord`, `webhook`, `email`, `pagerduty`, `ntfy`;
 **llm** — `anthropic`, `openai`, `ollama`.
 
@@ -296,7 +296,7 @@ export CONSOLE_DB="postgres://user:pass@host:5432/console?sslmode=require"
 export CONSOLE_STATUS_PLUGINS="$PWD/bin/console-plugin-cloudflare,$PWD/bin/console-plugin-heroku,$PWD/bin/console-plugin-sentry"
 export CLOUDFLARE_API_TOKEN=... HEROKU_API_KEY=... SENTRY_AUTH_TOKEN=...
 
-# Notifiers (comma/space list — Slack, Discord, webhook, email, PagerDuty):
+# Notifiers (comma/space list — Slack, Discord, webhook, email, PagerDuty, ntfy):
 export CONSOLE_NOTIFY_PLUGINS="$PWD/bin/console-plugin-slack,$PWD/bin/console-plugin-webhook,$PWD/bin/console-plugin-email"
 export CONSOLE_SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..."
 

@@ -39,7 +39,7 @@ inherits the host's environment, so provider-specific config reaches it.
 
 ## Plugin catalog
 
-Twelve plugins ship today. Each is a `console-plugin-*` binary built from
+Thirteen plugins ship today. Each is a `console-plugin-*` binary built from
 `cmd/console-plugin-*`; point the seam's selection variable at its path. The
 "Reads" column lists the provider-specific config the plugin reads from the
 host's environment or, for status providers, from the component's `config` map.

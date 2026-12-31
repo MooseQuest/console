@@ -6,6 +6,25 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
+Existing SQLite and Postgres databases gain two columns on `checks` (`vals`,
+`unit`) on first start. No manual step is needed, and an older binary (v0.8.1
+or v0.9.0) can still read and write an upgraded database; it simply never sees
+values. Rolling back needs no data change.
+
+### Added
+- A check can carry structured numeric `values` (up to 16 named entries) and a
+  single `unit`. Push them with `POST /api/components/{key}/result`; status
+  providers and status plugins can return them too. They appear in
+  `GET /api/health`, the check responses and the MCP check tools. Invalid
+  values from a push return `400`; invalid values from a provider are dropped
+  and the check is still recorded. See `docs/api.md`.
+
+### Changed
+- Out-of-process store plugins must be rebuilt to carry values. A store plugin
+  built before this release keeps working but silently drops `values` and
+  `unit` when checks cross the plugin boundary. Status plugins that have not
+  been rebuilt simply emit none.
+
 ## [0.9.0] - 2026-12-30
 
 Existing SQLite and Postgres databases gain two columns on first start. No

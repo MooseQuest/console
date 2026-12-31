@@ -187,6 +187,8 @@ type StatusCheck struct {
 	Message           string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
 	LatencyNanos      int64                  `protobuf:"varint,4,opt,name=latency_nanos,json=latencyNanos,proto3" json:"latency_nanos,omitempty"`
 	CheckedAtUnixNano int64                  `protobuf:"varint,5,opt,name=checked_at_unix_nano,json=checkedAtUnixNano,proto3" json:"checked_at_unix_nano,omitempty"`
+	Values            map[string]float64     `protobuf:"bytes,6,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"fixed64,2,opt,name=value"`
+	Unit              string                 `protobuf:"bytes,7,opt,name=unit,proto3" json:"unit,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -256,6 +258,20 @@ func (x *StatusCheck) GetCheckedAtUnixNano() int64 {
 	return 0
 }
 
+func (x *StatusCheck) GetValues() map[string]float64 {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+func (x *StatusCheck) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
+}
+
 var File_proto_status_proto protoreflect.FileDescriptor
 
 const file_proto_status_proto_rawDesc = "" +
@@ -273,13 +289,18 @@ const file_proto_status_proto_rawDesc = "" +
 	"\x06config\x18\x05 \x03(\v2..console.plugin.v1.StatusComponent.ConfigEntryR\x06config\x1a9\n" +
 	"\vConfigEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb1\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc4\x02\n" +
 	"\vStatusCheck\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\x05R\x05state\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12#\n" +
 	"\rlatency_nanos\x18\x04 \x01(\x03R\flatencyNanos\x12/\n" +
-	"\x14checked_at_unix_nano\x18\x05 \x01(\x03R\x11checkedAtUnixNano2\xab\x01\n" +
+	"\x14checked_at_unix_nano\x18\x05 \x01(\x03R\x11checkedAtUnixNano\x12B\n" +
+	"\x06values\x18\x06 \x03(\v2*.console.plugin.v1.StatusCheck.ValuesEntryR\x06values\x12\x12\n" +
+	"\x04unit\x18\a \x01(\tR\x04unit\x1a9\n" +
+	"\vValuesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x012\xab\x01\n" +
 	"\x15StatusProviderService\x12E\n" +
 	"\x04Name\x12\x1e.console.plugin.v1.StatusEmpty\x1a\x1d.console.plugin.v1.StatusName\x12K\n" +
 	"\x05Check\x12\".console.plugin.v1.StatusComponent\x1a\x1e.console.plugin.v1.StatusCheckB;Z9github.com/moosequest/console/internal/plugin/proto;protob\x06proto3"
@@ -296,25 +317,27 @@ func file_proto_status_proto_rawDescGZIP() []byte {
 	return file_proto_status_proto_rawDescData
 }
 
-var file_proto_status_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_proto_status_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_proto_status_proto_goTypes = []any{
 	(*StatusEmpty)(nil),     // 0: console.plugin.v1.StatusEmpty
 	(*StatusName)(nil),      // 1: console.plugin.v1.StatusName
 	(*StatusComponent)(nil), // 2: console.plugin.v1.StatusComponent
 	(*StatusCheck)(nil),     // 3: console.plugin.v1.StatusCheck
 	nil,                     // 4: console.plugin.v1.StatusComponent.ConfigEntry
+	nil,                     // 5: console.plugin.v1.StatusCheck.ValuesEntry
 }
 var file_proto_status_proto_depIdxs = []int32{
 	4, // 0: console.plugin.v1.StatusComponent.config:type_name -> console.plugin.v1.StatusComponent.ConfigEntry
-	0, // 1: console.plugin.v1.StatusProviderService.Name:input_type -> console.plugin.v1.StatusEmpty
-	2, // 2: console.plugin.v1.StatusProviderService.Check:input_type -> console.plugin.v1.StatusComponent
-	1, // 3: console.plugin.v1.StatusProviderService.Name:output_type -> console.plugin.v1.StatusName
-	3, // 4: console.plugin.v1.StatusProviderService.Check:output_type -> console.plugin.v1.StatusCheck
-	3, // [3:5] is the sub-list for method output_type
-	1, // [1:3] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	5, // 1: console.plugin.v1.StatusCheck.values:type_name -> console.plugin.v1.StatusCheck.ValuesEntry
+	0, // 2: console.plugin.v1.StatusProviderService.Name:input_type -> console.plugin.v1.StatusEmpty
+	2, // 3: console.plugin.v1.StatusProviderService.Check:input_type -> console.plugin.v1.StatusComponent
+	1, // 4: console.plugin.v1.StatusProviderService.Name:output_type -> console.plugin.v1.StatusName
+	3, // 5: console.plugin.v1.StatusProviderService.Check:output_type -> console.plugin.v1.StatusCheck
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_proto_status_proto_init() }
@@ -328,7 +351,7 @@ func file_proto_status_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_status_proto_rawDesc), len(file_proto_status_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

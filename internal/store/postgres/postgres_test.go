@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -385,5 +386,97 @@ func TestMigrateLegacyComponentsKeepsData(t *testing.T) {
 			t.Fatalf("legacy row changed: %+v", got)
 		}
 		st2.Close()
+	}
+}
+
+func TestChecksValuesAndUnit(t *testing.T) {
+	st, ctx := setup(t)
+	for _, k := range []string{"api", "db"} {
+		if err := st.CreateComponent(ctx, core.Component{Key: k}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := time.Now().UTC().Truncate(time.Microsecond)
+	vc := core.Check{Component: "api", State: core.StateOperational, CheckedAt: base,
+		Values: map[string]float64{"depth": 12, "ratio": 0.1}, Unit: "jobs"}
+	for _, c := range []core.Check{
+		{Component: "db", State: core.StateOperational, CheckedAt: base},
+		vc,
+	} {
+		if err := st.RecordCheck(ctx, c); err != nil {
+			t.Fatalf("record: %v", err)
+		}
+	}
+	got, err := st.LatestCheck(ctx, "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Values, vc.Values) || got.Unit != "jobs" {
+		t.Fatalf("LatestCheck: %+v", got)
+	}
+	all, err := st.LatestChecks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range all {
+		switch c.Component {
+		case "api":
+			if !reflect.DeepEqual(c.Values, vc.Values) || c.Unit != "jobs" {
+				t.Errorf("LatestChecks api: %+v", c)
+			}
+		case "db":
+			if c.Values != nil || c.Unit != "" {
+				t.Errorf("LatestChecks db: %+v", c)
+			}
+		}
+	}
+	var nulls int
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM checks WHERE vals IS NULL`).Scan(&nulls); err != nil || nulls != 1 {
+		t.Errorf("rows with NULL vals = %d (err %v), want 1", nulls, err)
+	}
+}
+
+// TestMigrateLegacyChecksTable recreates the checks table as v0.9.0 had it (no
+// vals or unit), seeds a row, and re-opens the store twice.
+func TestMigrateLegacyChecksTable(t *testing.T) {
+	st, ctx := setup(t)
+	dsn := os.Getenv("CONSOLE_TEST_POSTGRES_DSN")
+
+	for _, q := range []string{
+		`ALTER TABLE checks DROP COLUMN vals`,
+		`ALTER TABLE checks DROP COLUMN unit`,
+		`INSERT INTO components (key, created_at, updated_at) VALUES ('old', now(), now())`,
+		`INSERT INTO checks (component, state, message, latency, checked_at) VALUES ('old', 3, 'was down', 7, now() - interval '1 hour')`,
+	} {
+		if _, err := st.db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		st2, err := Open(ctx, dsn)
+		if err != nil {
+			t.Fatalf("reopen #%d: %v", i, err)
+		}
+		got, err := st2.LatestCheck(ctx, "old")
+		if err != nil {
+			t.Fatalf("latest #%d: %v", i, err)
+		}
+		if i == 0 && (got.State != core.StateDown || got.Message != "was down" || got.Values != nil || got.Unit != "") {
+			t.Fatalf("legacy row changed: %+v", got)
+		}
+		want := core.Check{Component: "old", State: core.StateOperational, Values: map[string]float64{"depth": float64(i + 1)}, Unit: "jobs"}
+		if err := st2.RecordCheck(ctx, want); err != nil {
+			t.Fatalf("record #%d: %v", i, err)
+		}
+		got, err = st2.LatestCheck(ctx, "old")
+		if err != nil || !reflect.DeepEqual(got.Values, want.Values) || got.Unit != "jobs" {
+			t.Fatalf("new row #%d: %+v (err %v)", i, got, err)
+		}
+		st2.Close()
+	}
+	// An older binary names its columns and omits the new ones.
+	if _, err := st.db.ExecContext(ctx,
+		`INSERT INTO checks (component, state, message, latency, checked_at) VALUES ('old', 1, 'old binary', 0, now())`); err != nil {
+		t.Fatalf("older-binary insert: %v", err)
 	}
 }

@@ -9,8 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/moosequest/console/internal/core"
+	"github.com/moosequest/console/internal/store"
 	"github.com/moosequest/console/internal/store/historytest"
+	"github.com/moosequest/console/internal/store/storetest"
 )
 
 // setup opens the store against CONSOLE_TEST_POSTGRES_DSN, runs migrations
@@ -29,7 +32,7 @@ func setup(t *testing.T) (*Store, context.Context) {
 	}
 	t.Cleanup(func() { st.Close() })
 
-	if _, err := st.db.ExecContext(ctx, `TRUNCATE checks, components, flags RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := st.db.ExecContext(ctx, `TRUNCATE checks, components, flags, agent_sessions RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	return st, ctx
@@ -578,4 +581,120 @@ func TestCheckHistory(t *testing.T) {
 	historytest.Run(t, func(t *testing.T) (historytest.Backend, context.Context) {
 		return setup(t)
 	})
+}
+
+// TestSessionStoreContract runs the shared agent-session contract.
+func TestSessionStoreContract(t *testing.T) {
+	storetest.RunSessionStoreContract(t, func(t *testing.T) (store.SessionStore, context.Context) {
+		return setup(t)
+	})
+}
+
+func assertSessionsSchema(t *testing.T, st *Store) {
+	t.Helper()
+	rows, err := st.db.Query(`SELECT column_name FROM information_schema.columns WHERE table_name = 'agent_sessions' ORDER BY ordinal_position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var cols []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		cols = append(cols, c)
+	}
+	want := []string{"machine", "session_id", "session_kind", "state", "waiting_for", "permission_mode", "model", "version",
+		"name", "repo", "worktree", "started_at", "last_event_at", "updated_at", "cost_usd_est", "cost_source",
+		"tokens_in", "tokens_out", "tokens_cache_read", "tokens_cache_creation", "api_errors", "retries_exhausted",
+		"tool_failures", "permission_prompts", "subagents_running", "subagents_done", "workflow_runs", "compactions"}
+	if !reflect.DeepEqual(cols, want) {
+		t.Errorf("agent_sessions columns = %v", cols)
+	}
+	var def string
+	if err := st.db.QueryRow(`SELECT indexdef FROM pg_indexes WHERE tablename = 'agent_sessions' AND indexname = 'idx_agent_sessions_machine_last_event'`).Scan(&def); err != nil {
+		t.Fatalf("sessions index missing: %v", err)
+	}
+	if !strings.Contains(def, "(machine, last_event_at DESC)") {
+		t.Errorf("sessions index definition = %s", def)
+	}
+	var pk string
+	if err := st.db.QueryRow(`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'agent_sessions'::regclass AND contype = 'p'`).Scan(&pk); err != nil || pk != "PRIMARY KEY (machine, session_id)" {
+		t.Errorf("primary key = %q (err %v)", pk, err)
+	}
+}
+
+// migrateToSessions drops agent_sessions (the pre-#159 shape), applies seed,
+// then opens the store twice and checks the table returns and works.
+func migrateToSessions(t *testing.T, seed []string, wantChecks []string) {
+	st, ctx := setup(t)
+	dsn := os.Getenv("CONSOLE_TEST_POSTGRES_DSN")
+	for _, q := range append([]string{`DROP TABLE agent_sessions`}, seed...) {
+		if _, err := st.db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	base := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 2; i++ {
+		st2, err := Open(ctx, dsn)
+		if err != nil {
+			t.Fatalf("reopen #%d: %v", i, err)
+		}
+		assertSessionsSchema(t, st2)
+		if c, err := st2.LatestCheck(ctx, "old"); err != nil || c.Component != "old" {
+			t.Fatalf("open #%d: legacy check %+v (err %v)", i, c, err)
+		}
+		in := core.AgentSession{Machine: "machine-a", SessionID: "s1", State: core.SessionWorking, LastEventAt: base.Add(time.Duration(i) * time.Second)}
+		if applied, err := st2.UpsertSession(ctx, in); err != nil || !applied {
+			t.Fatalf("open #%d: UpsertSession applied=%v err=%v", i, applied, err)
+		}
+		got, err := st2.ListSessions(ctx, core.SessionFilter{})
+		if err != nil || len(got) != 1 || !got[0].LastEventAt.Equal(in.LastEventAt) {
+			t.Fatalf("open #%d: ListSessions = %+v (err %v)", i, got, err)
+		}
+		st2.Close()
+	}
+	assertChecksColumns(t, st, wantChecks...)
+	assertHistoryIndex(t, st)
+	// An older binary names its columns and never mentions agent_sessions.
+	if _, err := st.db.ExecContext(ctx,
+		`INSERT INTO checks (component, state, message, latency, checked_at) VALUES ('old', 1, 'old binary', 0, now())`); err != nil {
+		t.Fatalf("older-binary insert: %v", err)
+	}
+}
+
+// TestMigrateAgentSessionsFromV090 starts from the v0.9.0 checks shape.
+func TestMigrateAgentSessionsFromV090(t *testing.T) {
+	migrateToSessions(t, []string{
+		`ALTER TABLE checks DROP COLUMN vals`,
+		`ALTER TABLE checks DROP COLUMN unit`,
+		`ALTER TABLE checks DROP COLUMN observed_at`,
+		`INSERT INTO components (key, created_at, updated_at) VALUES ('old', now(), now())`,
+		`INSERT INTO checks (component, state, message, latency, checked_at) VALUES ('old', 3, 'was down', 7, now() - interval '1 hour')`,
+	}, []string{"vals", "unit", "observed_at"})
+}
+
+// TestMigrateAgentSessionsFromCurrentMain starts from main after #147 (checks
+// has observed_at). The Postgres schema has no other tables from #144.
+func TestMigrateAgentSessionsFromCurrentMain(t *testing.T) {
+	migrateToSessions(t, []string{
+		`INSERT INTO components (key, created_at, updated_at) VALUES ('old', now(), now())`,
+		`INSERT INTO checks (component, state, message, latency, checked_at, vals, unit, observed_at) VALUES ('old', 2, 'main', 3, now() - interval '1 hour', '{"depth":4}', 'jobs', now() - interval '2 hours')`,
+	}, []string{"vals", "unit", "observed_at"})
+}
+
+// TestSessionErrorHidesRow checks a server error is reduced to its SQLSTATE so
+// a constraint message that echoes the row never reaches a caller. It needs no
+// database.
+func TestSessionErrorHidesRow(t *testing.T) {
+	pgErr := &pgconn.PgError{Code: "23505", Message: "duplicate key", Detail: "Key (machine, session_id)=(machine-a, secret-id) already exists."}
+	got := sessionErr("upsert session", pgErr)
+	if strings.Contains(got.Error(), "secret-id") || !strings.Contains(got.Error(), "23505") {
+		t.Fatalf("error = %q", got)
+	}
+	cancel := sessionErr("upsert session", context.Canceled)
+	if !errors.Is(cancel, context.Canceled) {
+		t.Fatalf("non-server errors must stay wrapped: %v", cancel)
+	}
 }

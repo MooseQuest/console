@@ -46,6 +46,10 @@ type App struct {
 	// not implement store.CheckHistory (e.g. a plugin store); the history route
 	// then answers 501 and the pruner does not run.
 	History store.CheckHistory
+	// Sessions is the agent-session store. Nil when the backend does not
+	// implement store.SessionStore (a plugin store, which today includes
+	// every Postgres deployment); session ingest then answers 501.
+	Sessions store.SessionStore
 
 	// closers tears down loaded plugin subprocesses (notifiers) on Close.
 	closers []func() error
@@ -102,6 +106,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Option) (*App, error) {
 	// only forwards store.Store and would hide it.
 	keyStore, _ := st.(auth.KeyStore)
 	history, _ := st.(store.CheckHistory)
+	sessions := sessionStoreOf(st)
 
 	rec := o.recorder(cfg)
 	st = obs.WrapStore(st, rec)
@@ -115,7 +120,8 @@ func New(ctx context.Context, cfg config.Config, opts ...Option) (*App, error) {
 		Notify: notify.NewDispatcher(),
 		Keys:   keyStore,
 
-		History: history,
+		History:  history,
+		Sessions: sessions,
 	}
 
 	if cfg.AuthEnabled() {
@@ -210,4 +216,13 @@ func (a *App) Close() error {
 		return a.Store.Close()
 	}
 	return nil
+}
+
+// sessionStoreOf returns st as a store.SessionStore, or nil when the backend
+// does not implement it. It must be called on the concrete store: wrappers
+// such as obs.WrapStore and the plugin client only forward store.Store and
+// would hide the optional interface.
+func sessionStoreOf(st store.Store) store.SessionStore {
+	ss, _ := st.(store.SessionStore)
+	return ss
 }

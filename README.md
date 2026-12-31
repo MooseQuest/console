@@ -248,6 +248,7 @@ Core:
 | `CONSOLE_COOKIE_SECURE` | `auto` | Dashboard session cookie `Secure` flag: `auto` or `always` |
 | `CONSOLE_CLIENT_IP_HEADER` | _(off)_ | Header a trusted reverse proxy sets to the client IP; the login throttle keys on it (see [runtime hardening](docs/security/runtime-hardening.md)) |
 | `CONSOLE_TRUSTED_ORIGINS` | _(none)_ | Comma-separated origins (`https://console.example.com`) allowed through the dashboard cross-origin check when a proxy rewrites `Host` |
+| `CONSOLE_INGEST_MAX_BATCH` | `100` | Most records one `POST /api/ingest` accepts; clamped to 1..1000; non-numeric stops startup |
 | `CONSOLE_AUDIT_RETENTION_DAYS` | `90` | Days of API-key audit events `console serve` keeps; `0` keeps them forever; negative or non-numeric stops startup; `console auth audit prune` prunes on demand |
 
 Plugin selection (each points at a `console-plugin-*` binary; unset = built-in default):

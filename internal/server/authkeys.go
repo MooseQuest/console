@@ -144,7 +144,7 @@ func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 	}
 	scope, err := auth.ParseScope(req.Scope)
 	if err != nil {
-		badRequest(w, "scope must be eval, read, write or admin")
+		badRequest(w, "scope must be eval, read, write, admin or ingest")
 		return
 	}
 	now := time.Now().UTC()

@@ -111,3 +111,48 @@ func TestGenerateToken(t *testing.T) {
 		t.Errorf("want 32 base64url bytes, got %d, %v", len(raw), err)
 	}
 }
+
+func TestIngestScopeAllows(t *testing.T) {
+	all := []Scope{Eval, Read, Write, Admin, Ingest}
+	// want[have][required]
+	want := map[Scope]map[Scope]bool{
+		Eval:   {Eval: true},
+		Read:   {Eval: true, Read: true},
+		Write:  {Eval: true, Read: true, Write: true, Ingest: true},
+		Admin:  {Eval: true, Read: true, Write: true, Admin: true, Ingest: true},
+		Ingest: {Ingest: true},
+	}
+	for _, have := range all {
+		for _, need := range all {
+			if got := have.Allows(need); got != want[have][need] {
+				t.Errorf("%s.Allows(%s)=%v want %v", have, need, got, want[have][need])
+			}
+		}
+	}
+	if Scope(0).Allows(Ingest) || Ingest.Allows(Scope(0)) || Scope(99).Allows(Ingest) || Ingest.Allows(Scope(99)) {
+		t.Error("invalid scope must allow nothing")
+	}
+}
+
+func TestIngestScopeBasics(t *testing.T) {
+	if Ingest != 5 || Eval != 1 || Read != 2 || Write != 3 || Admin != 4 {
+		t.Errorf("scope values changed: eval=%d read=%d write=%d admin=%d ingest=%d", Eval, Read, Write, Admin, Ingest)
+	}
+	if Ingest.String() != "ingest" || !Ingest.Valid() || Scope(6).Valid() {
+		t.Errorf("String/Valid wrong: %q %v %v", Ingest.String(), Ingest.Valid(), Scope(6).Valid())
+	}
+}
+
+func TestNewStaticIngestRank(t *testing.T) {
+	// Ingest is the lowest rank, so a token configured as ingest and as any
+	// ladder scope resolves to the ladder scope.
+	s := NewStatic(map[Scope][]string{Ingest: {"dup", "only-ingest"}, Eval: {"dup"}})
+	p, err := s.Authenticate(req("bearer dup"))
+	if err != nil || p.Scope != Eval {
+		t.Fatalf("dup = %+v, %v; want eval", p, err)
+	}
+	p, err = s.Authenticate(req("bearer only-ingest"))
+	if err != nil || p.Scope != Ingest || !strings.HasPrefix(p.Name, "ingest-2-") {
+		t.Fatalf("ingest token = %+v, %v", p, err)
+	}
+}

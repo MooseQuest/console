@@ -59,7 +59,7 @@ const errNoKeyStore = "managed keys are unavailable: this storage backend has no
 const authKeyUsage = `Manage stored API keys.
 
 Usage:
-  console auth key create <name> -scope eval|read|write|admin [-expires-in 90d]
+  console auth key create <name> -scope eval|read|write|admin|ingest [-expires-in 90d]
   console auth key list [-json]
   console auth key revoke <id|name>
 
@@ -160,7 +160,7 @@ func openKeys(env authEnv) (auth.KeyStore, error) {
 func keyCreate(ctx context.Context, args []string, out io.Writer, env authEnv) error {
 	name, rest := leadingArg(args)
 	fs := newFlagSet("auth key create")
-	scopeS := fs.String("scope", "", "key scope: eval, read, write or admin (required)")
+	scopeS := fs.String("scope", "", "key scope: eval, read, write, admin or ingest (required)")
 	expS := fs.String("expires-in", "", "optional lifetime, e.g. 90d or 36h")
 	help, err := parseFlags(fs, rest)
 	if err != nil {
@@ -171,10 +171,10 @@ func keyCreate(ctx context.Context, args []string, out io.Writer, env authEnv) e
 		return nil
 	}
 	if name == "" || fs.NArg() != 0 {
-		return usagef("usage: console auth key create <name> -scope eval|read|write|admin [-expires-in 90d]")
+		return usagef("usage: console auth key create <name> -scope eval|read|write|admin|ingest [-expires-in 90d]")
 	}
 	if *scopeS == "" {
-		return usagef("auth key create: -scope is required (eval, read, write or admin)")
+		return usagef("auth key create: -scope is required (eval, read, write, admin or ingest)")
 	}
 	scope, err := auth.ParseScope(*scopeS)
 	if err != nil {

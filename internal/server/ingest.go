@@ -1,0 +1,417 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/moosequest/console/internal/auth"
+	"github.com/moosequest/console/internal/core"
+	"github.com/moosequest/console/internal/obs"
+	"github.com/moosequest/console/internal/status"
+)
+
+// Limits for POST /api/ingest. The body cap is ingestBaseBodyBytes plus
+// ingestPerRecordBytes for every record the configured batch size allows, so
+// it scales with CONSOLE_INGEST_MAX_BATCH.
+const (
+	ingestBaseBodyBytes  = 4 << 10
+	ingestPerRecordBytes = 2 << 10
+
+	// ingestMaxKeyBytes is the longest component key a record may name.
+	ingestMaxKeyBytes = 253
+
+	// observed_at must fall inside [now-ingestObservedPast, now+ingestObservedFuture]
+	// of the server clock.
+	ingestObservedPast   = 24 * time.Hour
+	ingestObservedFuture = 5 * time.Minute
+
+	// ingestLogKeyBytes bounds a component key written to a log line.
+	ingestLogKeyBytes = 128
+	// ingestErrFieldBytes bounds a client-influenced fragment in an error body.
+	ingestErrFieldBytes = 128
+)
+
+// Outcomes reported per record.
+const (
+	outcomeApplied      = "applied"
+	outcomeDuplicate    = "duplicate"
+	outcomeFailed       = "failed"
+	outcomeNotAttempted = "not_attempted"
+	outcomeRejected     = "rejected" // metrics only
+)
+
+// ingestRecord is one decoded, kind-specific record of an ingest batch.
+// Registering a kind (see ingestKinds) is how a new record type is added; the
+// envelope code never learns the kind's fields.
+type ingestRecord interface {
+	// Validate checks everything the client controls. now is the server clock.
+	// The error text never echoes a field value.
+	Validate(now time.Time) error
+	// AuthKey is the resource name the per-key authorizer is asked about.
+	AuthKey() string
+	// Seq is the optional sequence number used for duplicate suppression.
+	Seq() *uint64
+	// ObservedAt is the validated client observation time, if any.
+	ObservedAt() *time.Time
+	// Apply stores the record. applied is false for a duplicate.
+	Apply(ctx context.Context, e *status.Engine) (check core.Check, applied bool, err error)
+}
+
+// recordKind decodes one record of a kind from its raw JSON.
+type recordKind struct {
+	decode func(raw json.RawMessage) (ingestRecord, error)
+}
+
+// ingestKinds is the kind registry. Only "result" exists today.
+var ingestKinds = map[string]recordKind{
+	"result": {decode: decodeResultRecord},
+}
+
+func ingestKindNames() string {
+	names := make([]string, 0, len(ingestKinds))
+	for k := range ingestKinds {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
+// resultRecord is the "result" kind: the same payload as
+// POST /api/components/{key}/result plus a key, an optional seq and an
+// optional observed_at. checked_at is deliberately not a field, so a client
+// that sends one is rejected as an unknown field.
+type resultRecord struct {
+	Kind          string             `json:"kind"`
+	Key           string             `json:"key"`
+	State         *int               `json:"state"`
+	Message       string             `json:"message"`
+	Values        map[string]float64 `json:"values"`
+	Unit          string             `json:"unit"`
+	SeqN          *uint64            `json:"seq"`
+	ObservedAtRaw *string            `json:"observed_at"`
+
+	observed *time.Time
+}
+
+func decodeResultRecord(raw json.RawMessage) (ingestRecord, error) {
+	var r resultRecord
+	if err := decodeStrict(raw, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func (r *resultRecord) Validate(now time.Time) error {
+	switch {
+	case r.Key == "":
+		return errors.New("key is required")
+	case len(r.Key) > ingestMaxKeyBytes:
+		return fmt.Errorf("key is longer than %d bytes", ingestMaxKeyBytes)
+	case !validIngestKey(r.Key):
+		return errors.New("key contains invalid characters")
+	case r.State == nil:
+		return errors.New("state is required (0..3)")
+	}
+	if err := status.ValidateIngest(core.HealthState(*r.State), r.Message, r.Values, r.Unit); err != nil {
+		return errors.New(clip(strings.TrimPrefix(err.Error(), status.ErrInvalidIngest.Error()+": "), ingestErrFieldBytes))
+	}
+	if r.ObservedAtRaw != nil {
+		t, err := time.Parse(time.RFC3339, *r.ObservedAtRaw)
+		if err != nil {
+			return errors.New("observed_at must be an RFC 3339 time")
+		}
+		if t.Before(now.Add(-ingestObservedPast)) || t.After(now.Add(ingestObservedFuture)) {
+			return fmt.Errorf("observed_at is outside the accepted window (%s ago to %s ahead)", ingestObservedPast, ingestObservedFuture)
+		}
+		t = t.UTC()
+		r.observed = &t
+	}
+	return nil
+}
+
+func (r *resultRecord) AuthKey() string        { return r.Key }
+func (r *resultRecord) Seq() *uint64           { return r.SeqN }
+func (r *resultRecord) ObservedAt() *time.Time { return r.observed }
+
+func (r *resultRecord) Apply(ctx context.Context, e *status.Engine) (core.Check, bool, error) {
+	return e.IngestAt(ctx, r.Key, core.HealthState(*r.State), r.Message, r.Values, r.Unit, r.SeqN)
+}
+
+// validIngestKey rejects control characters, which have no business in a
+// component key and would be awkward in logs.
+func validIngestKey(k string) bool {
+	if !utf8.ValidString(k) {
+		return false
+	}
+	for _, r := range k {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// ingestAuthorizer decides whether a principal may push to a component key.
+// It is nil until a per-key allow-list is configured; a nil authorizer allows
+// every key the scope already reaches.
+type ingestAuthorizer func(ctx context.Context, p auth.Principal, key string) error
+
+// WithIngestAuthorizer installs the per-key authorizer consulted for every
+// record of a batch before anything is applied. Call before Handler.
+func (s *Server) WithIngestAuthorizer(a func(ctx context.Context, p auth.Principal, key string) error) *Server {
+	s.ingestAuthz = a
+	return s
+}
+
+// ingestEnvelope is the request body.
+type ingestEnvelope struct {
+	Records []json.RawMessage `json:"records"`
+}
+
+// ingestResult is one per-record entry of the response.
+type ingestResult struct {
+	Index      int        `json:"index"`
+	Key        string     `json:"key"`
+	Outcome    string     `json:"outcome"`
+	CheckedAt  *time.Time `json:"checked_at,omitempty"`
+	ObservedAt *time.Time `json:"observed_at,omitempty"`
+}
+
+// ingestResponse is the 200 body, and the 500 body when a store error stops
+// the batch part-way.
+type ingestResponse struct {
+	Error   string         `json:"error,omitempty"`
+	Results []ingestResult `json:"results"`
+}
+
+// handleIngest is POST /api/ingest. The whole batch is validated (shape,
+// caps, authorization, existence) before any record is applied; records are
+// then applied in order through status.Engine.IngestAt, the same path the
+// single-result route uses.
+func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
+	maxBatch := s.app.Config.EffectiveIngestMaxBatch()
+	l := ingestLine{status: http.StatusOK}
+	if p, ok := PrincipalFrom(r.Context()); ok {
+		l.principal, l.keyID = p.Name, p.KeyID
+	}
+	rec := s.app.Obs
+	if rec == nil {
+		rec = obs.Nop
+	}
+	reply := func(code int, v any) {
+		l.status = code
+		writeJSON(w, code, v)
+	}
+	reject := func(code int, n int, msg string) {
+		l.rejected = n
+		reply(code, errBody{Error: msg})
+	}
+	defer func() {
+		attrs := []any{
+			"principal", dash(l.principal),
+			"key_id", dash(l.keyID),
+			"records", l.records,
+			"applied", l.applied,
+			"duplicate", l.duplicate,
+			"status", l.status,
+			"request_id", RequestID(r.Context()),
+		}
+		if l.badKey != "" {
+			attrs = append(attrs, "key", l.badKey)
+		}
+		s.log.Info("ingest", attrs...)
+		for outcome, n := range map[string]int{outcomeApplied: l.applied, outcomeDuplicate: l.duplicate, outcomeRejected: l.rejected} {
+			if n > 0 {
+				rec.Counter("console_ingest_records_total", obs.L("outcome", outcome)).Add(float64(n))
+			}
+		}
+	}()
+
+	body := http.MaxBytesReader(w, r.Body, int64(ingestBaseBodyBytes+maxBatch*ingestPerRecordBytes))
+	var env ingestEnvelope
+	dec := json.NewDecoder(body)
+	dec.DisallowUnknownFields()
+	err := dec.Decode(&env)
+	if err == nil {
+		if _, terr := dec.Token(); terr != io.EOF {
+			err = errors.New("trailing data")
+			if terr != nil {
+				var tooBig *http.MaxBytesError
+				if errors.As(terr, &tooBig) {
+					err = terr
+				}
+			}
+		}
+	}
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			reject(http.StatusRequestEntityTooLarge, 1, "request body too large")
+			return
+		}
+		reject(http.StatusBadRequest, 1, "invalid ingest JSON")
+		return
+	}
+	n := len(env.Records)
+	l.records = n
+	switch {
+	case env.Records == nil:
+		reject(http.StatusBadRequest, 1, "records is required")
+		return
+	case n == 0:
+		reject(http.StatusBadRequest, 1, "records must not be empty")
+		return
+	case n > maxBatch:
+		reject(http.StatusBadRequest, n, fmt.Sprintf("records: at most %d", maxBatch))
+		return
+	}
+
+	now := time.Now().UTC()
+	recs := make([]ingestRecord, n)
+	for i, raw := range env.Records {
+		rc, err := decodeRecord(raw)
+		if err == nil {
+			err = rc.Validate(now)
+		}
+		if err != nil {
+			reject(http.StatusBadRequest, n, fmt.Sprintf("records[%d]: %s", i, err))
+			return
+		}
+		recs[i] = rc
+	}
+
+	keys := make([]string, n)
+	for i, rc := range recs {
+		keys[i] = rc.AuthKey()
+	}
+	if p, ok := PrincipalFrom(r.Context()); ok && s.ingestAuthz != nil {
+		for i, k := range keys {
+			if err := s.ingestAuthz(r.Context(), p, k); err != nil {
+				l.badKey = clip(k, ingestLogKeyBytes)
+				reject(http.StatusForbidden, n, fmt.Sprintf("records[%d]: key %q is not permitted for this credential", i, clip(k, ingestErrFieldBytes)))
+				return
+			}
+		}
+	}
+	missing, err := s.app.Status.HasComponents(r.Context(), keys)
+	if err != nil {
+		s.log.Error("ingest lookup failed", "request_id", RequestID(r.Context()))
+		reject(http.StatusInternalServerError, n, "internal error")
+		return
+	}
+	if missing != "" {
+		l.badKey = clip(missing, ingestLogKeyBytes)
+		reject(http.StatusNotFound, n, fmt.Sprintf("component %q not found", clip(missing, ingestErrFieldBytes)))
+		return
+	}
+
+	results := make([]ingestResult, 0, n)
+	for i, rc := range recs {
+		check, applied, err := rc.Apply(r.Context(), s.app.Status)
+		if err != nil {
+			s.log.Error("ingest store error", "index", i, "err", err.Error(), "request_id", RequestID(r.Context()))
+			results = append(results, ingestResult{Index: i, Key: keys[i], Outcome: outcomeFailed})
+			for j := i + 1; j < n; j++ {
+				results = append(results, ingestResult{Index: j, Key: keys[j], Outcome: outcomeNotAttempted})
+			}
+			l.rejected = n - i
+			reply(http.StatusInternalServerError, ingestResponse{Error: "failed to store result", Results: results})
+			return
+		}
+		res := ingestResult{Index: i, Key: keys[i], Outcome: outcomeDuplicate, ObservedAt: rc.ObservedAt()}
+		if applied {
+			res.Outcome = outcomeApplied
+			t := check.CheckedAt
+			res.CheckedAt = &t
+			l.applied++
+		} else {
+			l.duplicate++
+		}
+		results = append(results, res)
+	}
+	reply(http.StatusOK, ingestResponse{Results: results})
+}
+
+// ingestLine accumulates the fields of the per-request "ingest" log line and
+// the metric deltas. It never holds message text, bodies, tokens or
+// observed_at.
+type ingestLine struct {
+	principal, keyID string
+	records          int
+	applied          int
+	duplicate        int
+	rejected         int
+	status           int
+	badKey           string
+}
+
+// decodeRecord reads the kind of a raw record, then decodes it strictly with
+// the registered kind. A new kind never loosens another's strictness.
+func decodeRecord(raw json.RawMessage) (ingestRecord, error) {
+	var probe struct {
+		Kind *string `json:"kind"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, errors.New("record must be a JSON object")
+	}
+	if probe.Kind == nil || *probe.Kind == "" {
+		return nil, errors.New("kind is required")
+	}
+	k, ok := ingestKinds[*probe.Kind]
+	if !ok {
+		return nil, fmt.Errorf("unknown kind (supported: %s)", ingestKindNames())
+	}
+	rc, err := k.decode(raw)
+	if err != nil {
+		return nil, describeDecodeError(err)
+	}
+	return rc, nil
+}
+
+// decodeStrict decodes raw into dst, rejecting unknown fields.
+func decodeStrict(raw json.RawMessage, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst)
+}
+
+// describeDecodeError turns a decoding error into text that names a field but
+// never echoes a value.
+func describeDecodeError(err error) error {
+	var ute *json.UnmarshalTypeError
+	if errors.As(err, &ute) && ute.Field != "" {
+		return fmt.Errorf("field %q has the wrong type", clip(ute.Field, 64))
+	}
+	if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+		return fmt.Errorf("unknown field %s", clip(name, 64))
+	}
+	return errors.New("malformed record")
+}
+
+// clip truncates s to at most max bytes without splitting a rune.
+func clip(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	s = s[:max]
+	for !utf8.ValidString(s) && len(s) > 0 {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+func dash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}

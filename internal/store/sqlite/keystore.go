@@ -43,7 +43,7 @@ func parseKeyTime(s sql.NullString) (time.Time, error) {
 }
 
 func parseScope(s string) (auth.Scope, error) {
-	for sc := auth.Eval; sc <= auth.Admin; sc++ {
+	for sc := auth.Eval; sc <= auth.Ingest; sc++ {
 		if sc.String() == s {
 			return sc, nil
 		}

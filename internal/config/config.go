@@ -71,7 +71,12 @@ type Config struct {
 	// key-management audit events `serve` keeps. 0 keeps them forever. Defaults
 	// to DefaultAuditRetentionDays.
 	AuditRetentionDays int
+	// IngestMaxBatch is CONSOLE_INGEST_MAX_BATCH: the most records one
+	// POST /api/ingest accepts. Defaults to DefaultIngestMaxBatch and is clamped
+	// to 1..1000. Read it through EffectiveIngestMaxBatch.
+	IngestMaxBatch int
 
+	ingestErr    error // CONSOLE_INGEST_MAX_BATCH error from FromEnv, reported by Validate
 	authErr      error // token-source error from FromEnv, reported by Validate
 	retentionErr error // CONSOLE_AUDIT_RETENTION_DAYS error from FromEnv, reported by Validate
 }
@@ -89,6 +94,9 @@ func (c Config) Validate() error {
 	}
 	if c.retentionErr != nil {
 		return c.retentionErr
+	}
+	if c.ingestErr != nil {
+		return c.ingestErr
 	}
 	if c.AuditRetentionDays < 0 || c.AuditRetentionDays > MaxAuditRetentionDays {
 		return fmt.Errorf("invalid audit retention %d days: must be between 0 and %d", c.AuditRetentionDays, MaxAuditRetentionDays)
@@ -113,6 +121,7 @@ func Default() Config {
 		CookieSecure: CookieSecureAuto,
 
 		AuditRetentionDays: DefaultAuditRetentionDays,
+		IngestMaxBatch:     DefaultIngestMaxBatch,
 	}
 }
 
@@ -136,6 +145,8 @@ func Default() Config {
 //	                       allowed through the cross-origin check behind a Host-rewriting proxy
 //	CONSOLE_AUDIT_RETENTION_DAYS  days of key audit events to keep: unset = 90,
 //	                       0 = forever; negative or non-numeric fails Validate
+//	CONSOLE_INGEST_MAX_BATCH  most records per POST /api/ingest: unset = 100,
+//	                       clamped to 1..1000; non-numeric fails Validate
 //	CONSOLE_{ADMIN,WRITE,READ,EVAL}_TOKENS  comma-separated API tokens per scope
 //	CONSOLE_{...}_TOKENS_FILE  same, one token per line (blank lines and # comments
 //	                       ignored); setting both NAME and NAME_FILE is an error
@@ -161,6 +172,7 @@ func FromEnv() Config {
 	}
 	c.loadAuth()
 	c.loadRetention()
+	c.loadIngest()
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_METRICS"))) {
 	case "off", "false", "0", "no":
 		c.Metrics = false

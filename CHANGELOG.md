@@ -12,6 +12,21 @@ or v0.9.0) can still read and write an upgraded database; it simply never sees
 values. Rolling back needs no data change.
 
 ### Added
+- New `ingest` key scope and `POST /api/ingest`, for collectors that only push
+  results. An `ingest` key can call that one route and gets `403` everywhere
+  else (including `POST /api/components/{key}/result` and every read), and it
+  cannot sign in to the dashboard. `write` and `admin` keys can call the route
+  too. The body is a batch, `{"records":[{"kind":"result","key":"...",
+  "state":1,...}]}`, with an optional per-record `seq` (a repeated or lower
+  `seq` for a component is reported as `duplicate` and stores nothing) and an
+  optional `observed_at` (validated within 24 hours back and 5 minutes ahead,
+  echoed, not stored yet). The whole batch is validated before any record
+  applies, and records go through the same engine path as the result route, so
+  `values`, `unit` and staleness behave the same. `CONSOLE_INGEST_MAX_BATCH`
+  sets the batch cap (default 100, clamped to 1..1000). Create a key with
+  `console auth key create collector -scope ingest`. Until the per-key
+  component allow-list ships, an `ingest` key can push to any existing
+  component. New metric `console_ingest_records_total{outcome}`.
 - Push components report staleness. Set `config.stale_after` (required, a Go
   duration) and optionally `config.stale_state` (`degraded` or `down`, default
   `down`). When no result arrives for longer than `stale_after`, `GET

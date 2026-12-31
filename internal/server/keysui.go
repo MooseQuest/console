@@ -149,7 +149,7 @@ func callerScope(r *http.Request) auth.Scope {
 
 func scopeOptions(ceiling auth.Scope) []string {
 	var out []string
-	for _, sc := range []auth.Scope{auth.Eval, auth.Read, auth.Write, auth.Admin} {
+	for _, sc := range []auth.Scope{auth.Eval, auth.Read, auth.Write, auth.Admin, auth.Ingest} {
 		if ceiling.Allows(sc) {
 			out = append(out, sc.String())
 		}
@@ -371,7 +371,7 @@ func (s *Server) handleKeysCreate(w http.ResponseWriter, r *http.Request) {
 
 	scope, err := auth.ParseScope(form.Scope)
 	if err != nil {
-		fail(http.StatusBadRequest, "scope", "Scope must be eval, read, write or admin.")
+		fail(http.StatusBadRequest, "scope", "Scope must be eval, read, write, admin or ingest.")
 		return
 	}
 	now := time.Now().UTC()

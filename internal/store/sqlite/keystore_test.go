@@ -240,3 +240,27 @@ func TestPruneUsesIndex(t *testing.T) {
 		t.Fatalf("prune does not use the at index: %s", plan.String())
 	}
 }
+
+// TestIngestScopeRoundTrips checks the free-text scope column stores and
+// re-parses "ingest" (no migration is needed for the new scope).
+func TestIngestScopeRoundTrips(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	k := testKey("k1", "collector", "tok-ingest")
+	k.Scope = auth.Ingest
+	if err := s.CreateKey(ctx, k); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LookupKey(ctx, sha256.Sum256([]byte("tok-ingest")))
+	if err != nil || got.Scope != auth.Ingest {
+		t.Fatalf("lookup: %+v %v", got, err)
+	}
+	list, _ := s.ListKeys(ctx)
+	if len(list) != 1 || list[0].Scope != auth.Ingest {
+		t.Fatalf("list: %+v", list)
+	}
+}

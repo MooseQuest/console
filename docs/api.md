@@ -49,6 +49,7 @@ HTTP for now).
 | `DELETE` | `/api/components/{key}` | `write` | Delete a component |
 | `POST` | `/api/components/{key}/check` | `write` | Run a check now |
 | `POST` | `/api/components/{key}/result` | `write` | Push a result for a component |
+| `POST` | `/api/ingest` | `ingest` | Push a batch of results (also accepts `write` and `admin`) |
 | `POST` | `/api/auth/keys` | `admin` | Create a managed key (token shown once) |
 | `GET` | `/api/auth/keys` | `admin` | List managed keys |
 | `DELETE` | `/api/auth/keys/{id}` | `admin` | Revoke a managed key |
@@ -72,6 +73,17 @@ evaluate flags), a `read` token for dashboards, monitors and Prometheus, and a
 `write` token for automation that changes state. The dashboard routes (`/`,
 `/flags`, `/status`) need `read`, and its toggle and check actions need `write`.
 The API keys page (`/keys`) needs `admin`.
+
+`ingest` is a narrow scope outside that hierarchy, for collectors that only
+push results. An `ingest` key can call `POST /api/ingest` and nothing else: it
+gets `403` on every other route, including `POST /api/components/{key}/result`
+and every read, and it cannot sign in to the dashboard. `write` and `admin`
+keys can also call `POST /api/ingest`, since they can already push results;
+`eval` and `read` keys cannot. `ingest` keys exist only as managed keys
+(`console auth key create collector -scope ingest`); there is no
+`CONSOLE_INGEST_TOKENS` variable. Until a per-key component allow-list ships,
+an `ingest` key can push to any existing component, the same reach a `write`
+key has on the result route.
 
 - `GET /healthz` is the only unauthenticated API route. `GET /api/health` now
   needs `read`; point probes at `/healthz`.
@@ -475,6 +487,78 @@ records nothing and returns the latest pushed result, evaluated for
 staleness. For any other provider, a scheduled or manual check records a new
 result, and that result replaces a pushed one as the latest state. This
 includes a component whose provider is unknown, which records `unknown`.
+
+### `POST /api/ingest`
+
+Push a batch of records in one request. Each record has a required `kind`; the
+only kind today is `result`, which carries the same data as
+`POST /api/components/{key}/result` plus the component `key`.
+
+```bash
+curl -X POST localhost:8080/api/ingest \
+  -H "Authorization: Bearer $CONSOLE_INGEST_TOKEN" \
+  -d '{"records":[
+    {"kind":"result","key":"job.nightly","state":1,"message":"ok",
+     "seq":1767225600001,"observed_at":"2026-12-31T00:00:00Z"},
+    {"kind":"result","key":"queue.example","state":2,
+     "values":{"queue_depth":42},"unit":"jobs"}
+  ]}'
+```
+
+| `result` field | Type | Notes |
+|---|---|---|
+| `kind` | string, required | `result` |
+| `key` | string, required | An existing component key, at most 253 bytes, no control characters |
+| `state` | integer, required | `0` unknown, `1` operational, `2` degraded, `3` down |
+| `message` | string, optional | At most 1024 bytes |
+| `values`, `unit` | optional | Same rules as the result route (see above) |
+| `seq` | integer, optional | A non-negative integer, ideally increasing per collector (unix milliseconds works) |
+| `observed_at` | RFC 3339 time, optional | When the collector saw it. Must be within 24 hours before and 5 minutes after the server clock |
+
+Every record goes through the same engine path as the result route, so state,
+message, `values` and `unit` validation, the transition notifications and push
+staleness behave identically. The stored check time is always the server's
+clock; `checked_at` is not a field here, so sending it is a `400`. `observed_at`
+is validated and echoed in the response but not stored yet.
+
+The whole batch is checked before any record is applied (shape, limits,
+authorization, and that every component exists). If any record fails that
+check, nothing is applied. Records then apply in order.
+
+- **Duplicates.** Console remembers the highest `seq` it applied per component,
+  in memory. A record whose `seq` is not higher is skipped: no check is stored
+  and no notification fires. Records without a `seq` always apply. A restart
+  clears the memory, so this is best effort; use a monotonic `seq`.
+- **Limits.** At most `CONSOLE_INGEST_MAX_BATCH` records (default 100, clamped
+  to 1..1000); the body is capped at 4 KiB plus 2 KiB per allowed record.
+- **Strict decoding.** An unknown field (in the envelope or a record), an
+  unknown or missing `kind`, trailing data, a missing or out-of-range `state`,
+  an empty or oversize `key`, an oversize `message` or bad `values` returns
+  `400` with the failing record's index. Error text never repeats the values
+  you sent.
+
+Response `200`, one entry per record in request order:
+
+```json
+{"results":[
+  {"index":0,"key":"job.nightly","outcome":"applied","checked_at":"2026-12-31T00:00:05Z","observed_at":"2026-12-31T00:00:00Z"},
+  {"index":1,"key":"queue.example","outcome":"duplicate"}
+]}
+```
+
+`outcome` is `applied` or `duplicate`. A collector can resend a whole batch
+after a failure: records with a `seq` that already applied come back as
+`duplicate`.
+
+| Status | Meaning |
+|---|---|
+| `200` | Batch applied; see `results` |
+| `400` | Invalid envelope, record, limit or `observed_at`; nothing applied |
+| `401` | Missing or unknown credential |
+| `403` | The key's scope cannot call this route (or, later, the key may not push to that component); nothing applied |
+| `404` | A named component does not exist; the key is named and nothing applied |
+| `413` | Body over the size cap |
+| `500` | The store failed part-way. The body lists `applied`, `failed` and `not_attempted` records; resend the batch (records with a `seq` that applied are skipped) |
 
 ## Integrating from app code
 

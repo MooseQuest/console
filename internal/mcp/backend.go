@@ -38,4 +38,9 @@ type Backend interface {
 	DeleteComponent(ctx context.Context, key string) error
 	CheckComponent(ctx context.Context, key string) (core.Check, error)
 	HealthSnapshot(ctx context.Context) (core.Health, error)
+
+	// Sessions. ListSessions validates the filter (core.SessionFilter.Validate)
+	// and returns an error when the storage backend has no session support.
+	// Limit 0 means the default of 100; the list reports whether the cap cut it.
+	ListSessions(ctx context.Context, f core.SessionFilter) (core.SessionList, error)
 }

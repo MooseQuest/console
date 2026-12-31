@@ -189,3 +189,61 @@ func TestResolveToken(t *testing.T) {
 		t.Error("missing file should error")
 	}
 }
+
+func TestHTTPBackendListSessionsQuery(t *testing.T) {
+	var gotURI, gotAuth string
+	status := 200
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotURI, gotAuth = r.URL.RequestURI(), r.Header.Get("Authorization")
+		w.WriteHeader(status)
+		if status == 200 {
+			w.Write([]byte(`{"sessions":[],"count":0,"truncated":false,"generated_at":"2026-12-31T00:05:00Z"}`))
+		}
+	}))
+	defer ts.Close()
+	b, err := NewHTTPBackend(ts.URL, WithToken("s3cret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, tc := range []struct {
+		f    core.SessionFilter
+		want string
+	}{
+		{core.SessionFilter{}, "/api/sessions"},
+		{core.SessionFilter{Machine: "machine-a"}, "/api/sessions?machine=machine-a"},
+		{core.SessionFilter{States: []string{"needs_you", "your_turn"}, OldestFirst: true, Limit: 5},
+			"/api/sessions?limit=5&order=oldest&state=needs_you%2Cyour_turn"},
+		{core.SessionFilter{State: "gone"}, "/api/sessions?state=gone"},
+	} {
+		l, err := b.ListSessions(ctx, tc.f)
+		if err != nil || l.Sessions == nil {
+			t.Fatalf("%+v: %v (%+v)", tc.f, err, l)
+		}
+		if gotURI != tc.want {
+			t.Errorf("%+v: requested %q, want %q", tc.f, gotURI, tc.want)
+		}
+	}
+	if gotAuth != "Bearer s3cret" {
+		t.Errorf("Authorization = %q", gotAuth)
+	}
+
+	// An invalid filter is refused before any request.
+	gotURI = ""
+	if _, err := b.ListSessions(ctx, core.SessionFilter{State: "bogus"}); err == nil || gotURI != "" {
+		t.Errorf("invalid filter: err %v, requested %q", err, gotURI)
+	}
+
+	for _, code := range []int{401, 403} {
+		status = code
+		_, err := b.ListSessions(ctx, core.SessionFilter{})
+		if err == nil || !strings.Contains(err.Error(), `"read"`) || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("status %d error = %v", code, err)
+		}
+	}
+	status = 501
+	_, err = b.ListSessions(ctx, core.SessionFilter{})
+	if err == nil || !strings.Contains(err.Error(), "status 501") || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("501 error = %v", err)
+	}
+}

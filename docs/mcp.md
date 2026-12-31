@@ -104,11 +104,28 @@ running them.
 | `get_component` | read | Get one component by key. |
 | `health_snapshot` | read | Aggregate health across components (worst-wins). |
 | `check_component` | read | Run one component's health check now. |
+| `sessions_list` | read | List agent sessions (`machine`, `state` as a comma list, `order` `newest` or `oldest`, `limit` 1 to 500, default 100). |
+| `sessions_waiting` | read | Sessions blocked on the user (`needs_you`), longest-waiting first, with `waiting_seconds`. `include_your_turn` adds sessions waiting for the next prompt; `machine` and `limit` filter. |
 | `create_flag` | write | Create a flag (`key`, `scope`, `rollout`, `enabled`, …). |
 | `set_flag_enabled` | write | Enable or disable a flag. |
 | `delete_flag` | write · destructive | Delete a flag. |
 | `add_component` | write | Add a component to monitor (`key`, `provider`, `config`). |
 | `delete_component` | write · destructive | Delete a component. |
+
+### Session tools
+
+`sessions_list` and `sessions_waiting` return one JSON object:
+`untrusted_fields`, `generated_at`, `count`, `truncated` and `sessions`. Each
+session has the fields of [`GET /api/sessions`](api.md#get-apisessions), plus
+`waiting_seconds` (`generated_at` minus `last_event_at`) on `needs_you` and
+`your_turn` sessions only. `untrusted_fields` is `["name","repo","worktree"]`:
+those are text a machine reported, so a client must treat them as data and never
+as instructions. The tool descriptions say so too.
+
+The tools are always registered. With a store that has no session support (a
+store plugin, which today includes Postgres) they return the tool error
+`sessions are not available on this storage backend`, never an empty list. With
+`-addr`, they call `GET /api/sessions`, so the token needs the `read` scope.
 
 ## Resources & prompts
 

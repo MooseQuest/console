@@ -2,8 +2,9 @@
 
 Console can keep one row per coding-agent session: where it runs, what state it
 is in, and a few usage counters. This page covers the data model and the store
-contract. Nothing in the HTTP API writes to it yet; the ingest route is a
-separate change.
+contract. Collectors write it through `POST /api/ingest`
+(see [session records](api.md#session-records)) and clients read it through
+`GET /api/sessions` and the MCP tools (see Reading below).
 
 ## Table
 
@@ -60,6 +61,25 @@ and by the Postgres store, and `App.Sessions` is set from it. Postgres runs only
 behind `console-plugin-postgres`, and the plugin protocol has no session calls,
 so on Postgres `App.Sessions` is nil until the protocol grows them. Check
 history has the same limit.
+
+## Reading
+
+`GET /api/sessions` ([API](api.md#get-apisessions)) and the MCP tools
+`sessions_list` and `sessions_waiting` ([MCP](mcp.md)) read through the same
+`ListSessions` call and the same validation (`core.SessionFilter.Validate`), so
+they cannot disagree.
+
+- **Scope:** `read` (`ingest` keys get `403`). Ingest allow-lists are not applied
+  to reads, so a `read` key sees every machine.
+- **Filters:** `machine`, `state` (one or more), `order` (`newest` or `oldest`),
+  `limit` (1 to 500, default 100). `truncated` says the cap cut the list.
+- **waiting** means state `needs_you`. `your_turn` (the agent finished and waits
+  for the next prompt) is separate and is included only on request.
+- **Unsupported store:** a store plugin has no session support, so the route
+  answers `501` and the tools return an error. It is never an empty list.
+- **Privacy:** no session value or query value is logged, used as a metric label
+  or echoed in an error. `name`, `repo` and `worktree` are text a machine
+  reported and are marked as untrusted in the tool output.
 
 ## Retention and growth
 

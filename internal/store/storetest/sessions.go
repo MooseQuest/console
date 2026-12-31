@@ -50,6 +50,8 @@ func RunSessionStoreContract(t *testing.T, newStore NewSessionStore) {
 		{"SameSessionIDOnTwoMachines", twoMachines},
 		{"ListFilters", listFilters},
 		{"ListOrder", listOrder},
+		{"ListStates", listStates},
+		{"ListOldestFirst", listOldestFirst},
 		{"ListLimits", listLimits},
 		{"ListEmpty", listEmpty},
 		{"LargeValues", largeValues},
@@ -416,6 +418,57 @@ func listOrder(t *testing.T, st store.SessionStore, ctx context.Context) {
 	got, _ := st.ListSessions(ctx, core.SessionFilter{})
 	if want := "machine-z/newest machine-a/s1 machine-a/s2 machine-b/s1 machine-b/s2 "; ids(got) != want {
 		t.Fatalf("order = %q, want %q", ids(got), want)
+	}
+}
+
+func listStates(t *testing.T, st store.SessionStore, ctx context.Context) {
+	seedList(t, st, ctx)
+	for _, tc := range []struct {
+		f    core.SessionFilter
+		want string
+	}{
+		{core.SessionFilter{States: []string{core.SessionNeedsYou}}, "machine-b/s2 "},
+		{core.SessionFilter{States: []string{core.SessionWorking, core.SessionGone}}, "machine-b/s1 machine-a/s2 machine-a/s1 "},
+		{core.SessionFilter{States: []string{core.SessionGone, core.SessionNeedsYou, core.SessionWorking}}, "machine-b/s2 machine-b/s1 machine-a/s2 machine-a/s1 "},
+		{core.SessionFilter{States: []string{core.SessionWorking, core.SessionFailed}, Machine: "machine-a"}, "machine-a/s1 "},
+		{core.SessionFilter{States: []string{core.SessionFailed, core.SessionStopped}}, ""},
+		{core.SessionFilter{States: []string{}}, "machine-b/s2 machine-b/s1 machine-a/s2 machine-a/s1 "},
+		{core.SessionFilter{States: []string{core.SessionWorking}, Limit: 1}, "machine-b/s1 "},
+	} {
+		got, err := st.ListSessions(ctx, tc.f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := ids(got); g != tc.want {
+			t.Errorf("filter %+v: got %q, want %q", tc.f, g, tc.want)
+		}
+	}
+}
+
+func listOldestFirst(t *testing.T, st store.SessionStore, ctx context.Context) {
+	seedList(t, st, ctx)
+	// Equal last_event_at keeps the machine, session_id tie-break ascending in
+	// both directions.
+	for _, k := range [][2]string{{"machine-b", "s9"}, {"machine-a", "s9"}} {
+		upsert(t, st, ctx, sess(k[0], k[1], core.SessionWorking, base.Add(10*time.Second)))
+	}
+	for _, tc := range []struct {
+		f    core.SessionFilter
+		want string
+	}{
+		{core.SessionFilter{OldestFirst: true}, "machine-a/s1 machine-a/s2 machine-b/s1 machine-b/s2 machine-a/s9 machine-b/s9 "},
+		{core.SessionFilter{}, "machine-a/s9 machine-b/s9 machine-b/s2 machine-b/s1 machine-a/s2 machine-a/s1 "},
+		{core.SessionFilter{OldestFirst: true, Limit: 2}, "machine-a/s1 machine-a/s2 "},
+		{core.SessionFilter{OldestFirst: true, States: []string{core.SessionWorking}}, "machine-a/s1 machine-b/s1 machine-a/s9 machine-b/s9 "},
+		{core.SessionFilter{OldestFirst: true, State: core.SessionNeedsYou}, "machine-b/s2 "},
+	} {
+		got, err := st.ListSessions(ctx, tc.f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := ids(got); g != tc.want {
+			t.Errorf("filter %+v: got %q, want %q", tc.f, g, tc.want)
+		}
 	}
 }
 

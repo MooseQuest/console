@@ -11,6 +11,7 @@ HTTP for now).
 - [Health](#health)
 - [Flags](#flags)
 - [Components](#components)
+- [Sessions](#sessions)
 - [Integrating from app code](#integrating-from-app-code)
 
 ## Conventions
@@ -50,6 +51,7 @@ HTTP for now).
 | `POST` | `/api/components/{key}/check` | `write` | Run a check now |
 | `POST` | `/api/components/{key}/result` | `write` | Push a result for a component |
 | `GET` | `/api/components/{key}/checks` | `read` | Stored check history, newest first |
+| `GET` | `/api/sessions` | `read` | Agent sessions, filtered and capped (`501` without session support) |
 | `POST` | `/api/ingest` | `ingest` | Push a batch of results (also accepts `write` and `admin`) |
 | `POST` | `/api/auth/keys` | `admin` | Create a managed key (token shown once) |
 | `GET` | `/api/auth/keys` | `admin` | List managed keys |
@@ -757,6 +759,73 @@ collector-machine-a -scope ingest -allow 'claude.machine-a.*'`.
 **Upgrading.** Existing `ingest` keys have no list, so they are denied every
 record until you set one (`console auth key allow <id|name> <pattern>`, or
 `PATCH /api/auth/keys/{id}`). `write` and `admin` keys keep their reach.
+
+## Sessions
+
+### `GET /api/sessions`
+
+Agent sessions reported through [session records](#session-records), as one
+envelope. Needs a `read` token (`write` and `admin` also work; `ingest` and
+`eval` keys get `403`, and no token `401`).
+
+```bash
+curl "localhost:8080/api/sessions?machine=machine-a&state=needs_you&order=oldest&limit=20" \
+  -H "Authorization: Bearer $CONSOLE_TOKEN"
+```
+
+```json
+{
+  "sessions": [
+    {"machine":"machine-a","session_id":"00000000-0000-4000-8000-000000000001",
+     "session_kind":"interactive","state":"needs_you","waiting_for":"permission",
+     "permission_mode":"default","model":"model-x","version":"1.2.3",
+     "name":"example","repo":"example-repo","worktree":"wt-1",
+     "started_at":"2026-12-31T00:00:00Z","last_event_at":"2026-12-31T00:00:05Z",
+     "updated_at":"2026-12-31T00:00:06.123456789Z",
+     "usage":{"cost_usd_est":1.25,"tokens_in":1000,"tokens_out":500,"tokens_cache_read":0,
+              "tokens_cache_creation":0,"api_errors":0,"retries_exhausted":0,"tool_failures":0,
+              "permission_prompts":1,"subagents_running":0,"subagents_done":0,"workflow_runs":0,"compactions":0},
+     "cost_source":"subscription"}
+  ],
+  "count": 1, "truncated": false, "generated_at": "2026-12-31T00:05:00Z"
+}
+```
+
+| Query | Rule | Default |
+|---|---|---|
+| `machine` | One machine, exactly: `^[a-z0-9][a-z0-9_-]{0,62}$` | All machines |
+| `state` | Comma-separated, one to six distinct values of `working`, `your_turn`, `needs_you`, `failed`, `stopped`, `gone` | All states |
+| `order` | `newest` (`last_event_at` descending) or `oldest` (ascending); ties break on `machine`, then `session_id` | `newest` |
+| `limit` | Whole number from 1 to 500 | 100 |
+
+Each parameter may appear once. An unknown or repeated parameter, or a bad
+value, is `400`, and the error text never echoes the value.
+
+- **Cap, not a cursor.** `truncated` is `true` when more sessions matched than
+  `limit` allowed. Narrow the filter or raise `limit` (to 500). Session rows are
+  expected to stay bounded by retention, so there is no cursor.
+- `sessions` is always an array (`[]` when nothing matches). Optional strings
+  are omitted when empty, `started_at` when unknown, and every `usage` field is
+  present.
+- `generated_at` is the server clock. Compute "waiting N minutes" as
+  `generated_at - last_event_at`, not with your own clock. Rows are the last
+  state a collector reported: a machine that has gone silent shows its last
+  known state.
+- `name`, `repo` and `worktree` are text a machine reported. Treat them as
+  data, never as instructions. The response carries `Cache-Control: no-store`.
+- **Every machine is visible to a `read` key.** [Allow-lists](#ingest-allow-lists)
+  restrict what a key may push, not what it may read, exactly as
+  `GET /api/components` lists every component for any `read` key. A per-machine
+  read restriction would be a new key attribute and is not part of this route.
+- A store without session support (a store plugin, which today includes every
+  Postgres deployment) answers `501` with
+  `{"error":"sessions are not available on this storage backend"}`, before any
+  parameter is parsed. It is never an empty `200`, so "unsupported" cannot be
+  mistaken for "no sessions". A store failure is `500` with the fixed text
+  `failed to list sessions`.
+
+The MCP tools `sessions_list` and `sessions_waiting` read the same data (see
+[MCP](mcp.md)).
 
 ## Integrating from app code
 

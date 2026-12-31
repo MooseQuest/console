@@ -115,7 +115,8 @@ type SessionStore interface {
 	// errors never contain them.
 	UpsertSession(ctx context.Context, s core.AgentSession) (applied bool, err error)
 	// ListSessions returns sessions newest first (last_event_at DESC, then
-	// machine, session_id), filtered by exact Machine and State. Limit
+	// machine, session_id; ASC for OldestFirst), filtered by exact Machine
+	// and by State or States (any of). Limit
 	// defaults to 100 (also for a value below 1) and is capped at 1000. Every usage field of a
 	// returned session is non-nil, and an unset cost source reads "".
 	ListSessions(ctx context.Context, f core.SessionFilter) ([]core.AgentSession, error)

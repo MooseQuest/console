@@ -2,7 +2,9 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/moosequest/console/internal/app"
 	"github.com/moosequest/console/internal/core"
@@ -75,4 +77,28 @@ func (b *engineBackend) CheckComponent(ctx context.Context, key string) (core.Ch
 
 func (b *engineBackend) HealthSnapshot(ctx context.Context) (core.Health, error) {
 	return b.app.Status.Snapshot(ctx)
+}
+
+// errSessionsUnsupported is the error for a storage backend without session
+// support, and the text of the HTTP route's 501.
+const errSessionsUnsupported = "sessions are not available on this storage backend"
+
+func (b *engineBackend) ListSessions(ctx context.Context, f core.SessionFilter) (core.SessionList, error) {
+	if b.app.Sessions == nil {
+		return core.SessionList{}, errors.New(errSessionsUnsupported)
+	}
+	if err := f.Validate(); err != nil {
+		return core.SessionList{}, err
+	}
+	limit := f.Limit
+	if limit == 0 {
+		limit = core.SessionListDefaultLimit
+	}
+	f.Limit = limit + 1
+	rows, err := b.app.Sessions.ListSessions(ctx, f)
+	if err != nil {
+		// A store error can include row values; keep the text fixed.
+		return core.SessionList{}, errors.New("failed to list sessions")
+	}
+	return core.NewSessionList(rows, limit, time.Now()), nil
 }

@@ -35,6 +35,21 @@ type Engine struct {
 	now func() time.Time
 }
 
+// Now returns the engine clock: the time staleness is judged against. Callers
+// that must agree with the engine (the dashboard's fragment cache and its
+// "Updated" stamp) read it here instead of time.Now.
+func (e *Engine) Now() time.Time { return e.now() }
+
+// SetClock replaces the engine clock. It exists so tests in other packages can
+// drive staleness, cache expiry and the dashboard stamp from one fake clock;
+// call it before the engine serves requests. A nil fn restores time.Now.
+func (e *Engine) SetClock(fn func() time.Time) {
+	if fn == nil {
+		fn = time.Now
+	}
+	e.now = fn
+}
+
 // SetEmitter installs an event sink (e.g. a notify.Dispatcher's Emit). Passing
 // nil disables emission. Safe to call once at startup before checks run.
 func (e *Engine) SetEmitter(fn func(core.Event)) { e.emit = fn }

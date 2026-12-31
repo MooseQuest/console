@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -157,6 +158,20 @@ type statusData struct {
 	// Groups is Components bucketed into sections in the fixed order described
 	// in docs/status.md.
 	Groups []groupView
+
+	// RefreshSeconds is the poll interval rounded up to whole seconds; 0 means
+	// auto-refresh is off and the page renders no polling attributes.
+	RefreshSeconds int
+	// LostClass is the delay class of the "Updates have stopped" alert (empty
+	// when auto-refresh is off).
+	LostClass string
+	// Updated and UpdatedISO are when this view was built (engine clock, UTC):
+	// the "Updated" note, and its <time datetime>.
+	Updated    string
+	UpdatedISO string
+	// OOB adds the out-of-band empty #refresh-alert that clears the banner. Only
+	// the fragment endpoint sets it: on the full page it would duplicate the id.
+	OOB bool
 }
 
 // groupView is one section of the Status page: a named group (or the trailing
@@ -296,53 +311,76 @@ func uniqueSlug(slug string, used map[string]bool) string {
 	return cand
 }
 
-// handleStatusPage renders the components table with each component's latest
-// known state.
-func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+// buildStatusView reads every component with its effective check and buckets
+// them into sections. The Status page and the fragment endpoint both call it,
+// so they cannot drift. The caller fills pageData.
+func (s *Server) buildStatusView(ctx context.Context) (statusData, error) {
+	now := s.app.Status.Now().UTC()
 	comps, err := s.app.Status.ListComponents(ctx)
+	if err != nil {
+		return statusData{}, err
+	}
+	views := make([]componentView, 0, len(comps))
+	for _, c := range comps {
+		views = append(views, s.componentViewFor(ctx, c))
+	}
+	v := statusData{
+		Components: views,
+		Groups:     groupComponents(views),
+		Updated:    now.Format(statusStampLayout),
+		UpdatedISO: now.Format(time.RFC3339),
+	}
+	s.refreshView(&v)
+	return v, nil
+}
+
+// handleStatusPage renders the components table with each component's latest
+// known state. It always reads the store (never the fragment cache), so a
+// manual reload is authoritative.
+func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
+	v, err := s.buildStatusView(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-
-	views := make([]componentView, 0, len(comps))
-	for _, c := range comps {
-		views = append(views, s.componentViewFor(r, c))
-	}
-	s.render(w, "status", "status.html", statusData{
-		pageData:   s.page(r, "Status", "status"),
-		Components: views,
-		Groups:     groupComponents(views),
-	})
+	v.pageData = s.page(r, "Status", "status")
+	s.render(w, "status", "status.html", v)
 }
 
 // handleCheckComponentUI runs a check and returns the refreshed group-section
 // partial for the component's group, so the section summary never goes stale.
 func (s *Server) handleCheckComponentUI(w http.ResponseWriter, r *http.Request) {
+	const heading = "Check now failed"
 	ctx := r.Context()
 	comp, err := s.app.Status.GetComponent(ctx, r.PathValue("key"))
 	if err != nil {
-		http.Error(w, err.Error(), statusFor(err))
+		code := statusFor(err)
+		msg := "The check could not be run."
+		if code == http.StatusNotFound {
+			msg = "That component no longer exists."
+		}
+		s.htmxError(w, r, code, heading, msg, false, err.Error())
 		return
 	}
 	check := s.app.Status.Run(ctx, comp)
+	s.invalidateStatus()
 	all, err := s.app.Status.ListComponents(ctx)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.htmxError(w, r, http.StatusInternalServerError, heading,
+			"The status store could not be read.", false, err.Error())
 		return
 	}
 	views := make([]componentView, 0, len(all))
 	for _, c := range all {
 		if c.Key == comp.Key {
 			if comp.Provider == core.ProviderPush {
-				views = append(views, s.componentViewFor(r, c))
+				views = append(views, s.componentViewFor(ctx, c))
 			} else {
 				views = append(views, viewOf(c, check, true))
 			}
 			continue
 		}
-		views = append(views, s.componentViewFor(r, c))
+		views = append(views, s.componentViewFor(ctx, c))
 	}
 	for _, g := range groupComponents(views) {
 		for _, row := range g.Rows {
@@ -352,7 +390,7 @@ func (s *Server) handleCheckComponentUI(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
-	http.Error(w, "component not found", http.StatusNotFound)
+	s.htmxError(w, r, http.StatusNotFound, heading, "That component no longer exists.", false, "component not found")
 }
 
 // statusTimeLayout is the Last checked column format: second precision, UTC,
@@ -385,9 +423,9 @@ func viewOf(comp core.Component, check core.Check, hasCheck bool) componentView 
 // componentViewFor builds the table view for one component from its effective
 // check. A component with no stored check shows "never" for the last-checked
 // time, even when it is a stale push component.
-func (s *Server) componentViewFor(r *http.Request, c core.Component) componentView {
-	_, err := s.app.Store.LatestCheck(r.Context(), c.Key)
-	return viewOf(c, s.app.Status.Evaluate(r.Context(), c), err == nil)
+func (s *Server) componentViewFor(ctx context.Context, c core.Component) componentView {
+	_, err := s.app.Store.LatestCheck(ctx, c.Key)
+	return viewOf(c, s.app.Status.Evaluate(ctx, c), err == nil)
 }
 
 // statusFor maps a core error to an HTTP status for the HTML routes (which emit

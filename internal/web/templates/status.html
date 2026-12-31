@@ -3,16 +3,38 @@
 {{define "content"}}
   <section class="panel" aria-labelledby="components-h">
     <h2 id="components-h">Components</h2>
-    <div id="component-groups">
-      {{range .Groups}}{{template "group-section" .}}{{else}}
-      <div class="panel-empty">
-        <p>No components yet.</p>
-        <p class="muted">Add one with the API (POST /api/components) or see the Status docs.</p>
-      </div>
-      {{end}}
+    {{/* Live region for refresh failures. It sits outside #component-groups so a
+         swap never destroys it, and it is empty on load (a live region must
+         exist before it is filled). Do not add whitespace inside: :empty hides it. */}}
+    <div id="refresh-alert" class="refresh-alert" role="status" aria-atomic="true"></div>
+    <noscript><p class="refresh-note">JavaScript is off, so this page does not refresh itself. <a href="/status">Reload</a></p></noscript>
+    <div id="component-groups"{{if .RefreshSeconds}} hx-get="/status/fragment" hx-trigger="every {{.RefreshSeconds}}s, focus from:window" hx-swap="innerHTML" hx-sync="this:drop"{{end}}>
+      {{template "status-fragment" .}}
     </div>
   </section>
 {{end}}
+
+{{/* status-fragment is the inner HTML of #component-groups. The full page and
+     GET /status/fragment both render it, so they cannot drift. Data is a
+     statusData (see ui.go). The out-of-band clear of #refresh-alert is only for
+     the fragment response (OOB): on the full page it would duplicate the id.
+     The "Updates have stopped" alert is CSS-only: it starts hidden and a delayed
+     animation reveals it, and every successful poll replaces it, restarting the
+     delay. */}}
+{{define "status-fragment"}}{{if .OOB}}<div id="refresh-alert" hx-swap-oob="innerHTML"></div>{{end}}
+{{if .LostClass}}<div class="alert refresh-lost {{.LostClass}}" role="alert"><strong>Updates have stopped.</strong> <span>The last successful update was <time datetime="{{.UpdatedISO}}">{{.Updated}}</time>. The page will keep retrying.</span> <a href="/status">Reload page</a></div>{{end}}
+<p class="refresh-note">Updated <time datetime="{{.UpdatedISO}}">{{.Updated}}</time></p>
+{{range .Groups}}{{template "group-section" .}}{{else}}
+<div class="panel-empty">
+  <p>No components yet.</p>
+  <p class="muted">Add one with the API (POST /api/components) or see the Status docs.</p>
+</div>
+{{end}}{{end}}
+
+{{/* refresh-error is the banner htmx lifts into #refresh-alert when a dashboard
+     request fails (see responseHandling in base.html). Retrying adds the
+     poll-only tail. */}}
+{{define "refresh-error"}}<div id="refresh-error" class="alert"><strong>{{.Heading}} (HTTP {{.Code}}).</strong> <span>{{.Message}}{{if .Retrying}} Showing data from the last successful update. Retrying automatically.{{end}}</span> <a href="/status">Reload page</a></div>{{end}}
 
 {{/* group-section is one self-contained, htmx-swappable section: header band
      with worst-state summary, then the table. Data is a groupView (see ui.go).
@@ -65,7 +87,8 @@
             hx-post="/status/{{.Key}}/check"
             hx-target="closest section.group"
             hx-swap="outerHTML"
-            hx-sync="this:drop">Check now<span class="sr-only"> {{.Key}}</span></button>{{end}}
+            hx-preserve="true"
+            hx-sync="closest #component-groups:drop">Check now<span class="sr-only"> {{.Key}}</span></button>{{end}}
   </td>
 </tr>
 {{end}}

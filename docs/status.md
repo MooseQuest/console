@@ -47,6 +47,52 @@ order is fixed so the page does not shuffle between requests:
   rule as [snapshot aggregation](#snapshot-aggregation) (a stale push component
   counts as its stale state), plus per-state counts when states are mixed.
 
+### Auto-refresh
+
+The Status page refreshes itself. Every `CONSOLE_STATUS_REFRESH` (default `30s`)
+it asks `GET /status/fragment` for the whole component list and swaps it in
+place; it also refreshes the moment the tab or window regains focus. `0` or
+`off` turns it off. Otherwise the value is a Go duration from `5s` to `1h`, and
+anything else stops startup with an error that names the variable.
+
+- **One cached render for everyone.** Console renders the fragment at most once
+  every 5 seconds and shares it between all viewers, so any number of open tabs
+  cost at most one store read per 5 seconds. The fragment needs the same `read`
+  scope as the page. Results, ingest, Check now and component create, update and
+  delete made through this process drop the cached render at once; a change made
+  from outside the process (another replica, a store plugin) shows up within
+  5 seconds. `GET /status` itself never uses the cache, so a manual reload is
+  always current.
+- **An "Updated hh:mm:ss UTC" note** at the top of the list is the time the
+  fragment was built. It moves on every poll that lands, so a frozen time means
+  the page is not refreshing. A poll with nothing new still answers `200` (a
+  repeated request inside the cache window can answer `304`; browsers hand the
+  cached body to the page as a `200`, so the swap still happens).
+- **Failures.** When Console itself answers a poll with an error, a banner
+  above the list says so (`Dashboard refresh failed (HTTP 503).`), the last data
+  stays on screen, and the next good poll clears the banner. When no answer
+  reaches the page at all (a reverse proxy's own error page, the network is
+  down, the server hangs), an `Updates have stopped` notice appears after about
+  2.5 refresh intervals without a successful poll and disappears when polling
+  resumes. Both are announced to screen readers.
+- **Focus and scroll.** The list is replaced in place; keyboard focus on a
+  Check now button, the scroll position and the sideways scroll on a narrow
+  screen are kept. Selected text inside the list is not kept; set
+  `CONSOLE_STATUS_REFRESH=off` if you need that.
+- **Check now and the poll share one slot.** While a Check now is running no
+  poll starts, and a second click on any Check now button is ignored until the
+  first finishes. A click that lands during a poll (a few milliseconds when
+  cached) is ignored; press it again.
+- **Hidden tabs are not paused.** htmx cannot pause a poll declaratively, and
+  Console does not use script evaluation. Browsers already slow timers in
+  background tabs, every poll is served from the 5 second cache, and the
+  window-focus refresh means coming back never shows old data.
+- **JavaScript off.** The page is server-rendered and readable without script.
+  It does not refresh itself (a notice above the list says so and links
+  `Reload`), and Check now needs JavaScript. There is deliberately no
+  `<meta http-equiv="refresh">`: it would reset scroll and focus on every tick
+  and cannot be turned off.
+
 ## Providers
 
 A provider performs a single health check and returns its state. Providers are

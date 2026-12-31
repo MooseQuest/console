@@ -30,6 +30,16 @@ history stays deleted). Store plugins must be rebuilt to carry `values`, `unit`
 and `observed_at`; one that is not rebuilt silently drops them.
 
 ### Added
+- Status page auto-refresh. The page now refreshes its component list every
+  `CONSOLE_STATUS_REFRESH` (default `30s`; `0` or `off` disables it; otherwise
+  `5s` to `1h`) from the new `GET /status/fragment` (`read` scope), which shares
+  one render for 5 seconds between viewers (`ETag`, `304`) and drops it after
+  every write made through the process. The page shows an `Updated` time, a
+  banner when Console answers a refresh with an error, and an `Updates have
+  stopped` notice when no answer arrives. Check now and the poll now share one
+  in-flight slot (one Check now at a time page-wide), and the sideways scroll
+  on narrow screens moved from each section to the whole list. See
+  [status](docs/status.md#auto-refresh).
 - Check history. `GET /api/components/{key}/checks?since=&limit=` (`read`
   scope) returns a component's stored checks newest first, with `values`,
   `unit` and `observed_at`; `since` is an RFC 3339 time on `checked_at`

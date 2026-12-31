@@ -472,11 +472,59 @@ input:focus-visible, select:focus-visible, a:focus-visible, [tabindex="-1"]:focu
 .group .btn.htmx-request::after { content: "\2026"; }
 .group td time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Narrow viewports: keep header words whole (no per-letter breaks, no overlap)
-   and let the section scroll sideways rather than crush the columns. */
+   and let the wrapper (not each section) scroll sideways rather than crush the
+   columns. The wrapper is never replaced by a refresh, so scrollLeft survives.
+   position: relative makes it the containing block of the .sr-only (absolute)
+   spans, which would otherwise widen the page. */
 @media (max-width: 760px) {
-  .group { overflow-x: auto; }
-  .group table { table-layout: auto; min-width: 600px; }
+  #component-groups { overflow-x: auto; position: relative; }
+  .group { min-width: 600px; }
+  .group table { table-layout: auto; min-width: 0; }
   .group th { white-space: nowrap; }
+  .refresh-note { min-width: 600px; }
 }
 .panel-empty { padding: var(--c-5); }
 .panel-empty p { margin: 0 0 var(--c-2); }
+
+/* Auto-refresh (#156). */
+.refresh-note {
+  margin: 0; padding: var(--c-2) var(--c-5);
+  font-size: 0.867rem; color: var(--c-muted);
+  background: var(--c-surface); border-bottom: 1px solid var(--c-line);
+}
+.refresh-note time { color: var(--c-ink-2); font-variant-numeric: tabular-nums; }
+.refresh-alert:empty { display: none; }
+.alert {
+  display: flex; flex-wrap: wrap; gap: var(--c-1) var(--c-3); align-items: baseline;
+  margin: 0; padding: var(--c-3) var(--c-5);
+  background: #fdeaea; color: var(--c-ink);
+  border-left: 4px solid var(--c-danger); border-bottom: 1px solid var(--c-line);
+  font-size: 0.933rem;
+}
+.alert strong { font-weight: 600; }
+.alert a { text-decoration: underline; }
+.alert a:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 2px; }
+/* "Updates have stopped": a CSS-only dead-man alert that lives inside the
+   swapped fragment. It starts hidden (visibility:hidden keeps it out of the
+   accessibility tree) and a delayed 1ms animation reveals it. Every successful
+   poll replaces the element, which restarts the delay, so it only shows when
+   polls stop landing: proxy 502/504, network loss, a hung server. No script and
+   no inline style; the server picks the delay class (2.5 x the interval, rounded
+   up the ladder below). Keep the ladder in step with lostLadder in
+   internal/server/status_fragment.go. The timing function must be linear:
+   step-end ignores the delay in Chromium. */
+.refresh-lost { visibility: hidden; max-height: 0; overflow: hidden; padding-top: 0; padding-bottom: 0;
+  animation: refresh-lost-show 1ms linear forwards; }
+@keyframes refresh-lost-show { to { visibility: visible; max-height: 10rem; padding-top: var(--c-3); padding-bottom: var(--c-3); } }
+.lost-15 { animation-delay: 15s; }
+.lost-30 { animation-delay: 30s; }
+.lost-45 { animation-delay: 45s; }
+.lost-75 { animation-delay: 75s; }
+.lost-150 { animation-delay: 150s; }
+.lost-300 { animation-delay: 300s; }
+.lost-750 { animation-delay: 750s; }
+.lost-1500 { animation-delay: 1500s; }
+.lost-4500 { animation-delay: 4500s; }
+.lost-9000 { animation-delay: 9000s; }
+/* A Console-error banner already explains the failure; hide the dead-man alert. */
+#refresh-alert:not(:empty) ~ #component-groups .refresh-lost { display: none; }

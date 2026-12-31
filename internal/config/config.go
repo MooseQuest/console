@@ -93,7 +93,13 @@ type Config struct {
 	// DefaultStatusRefresh. A Config built by hand has 0, so refresh is off
 	// unless it is set.
 	StatusRefresh time.Duration
+	// StatusSparklinePoints is CONSOLE_STATUS_SPARKLINE_POINTS: how many recent
+	// checks each Status page sparkline plots. 0 turns sparklines off (also
+	// "off"); otherwise 10 to 240. Defaults to DefaultStatusSparklinePoints. A
+	// Config built by hand has 0, so sparklines are off unless it is set.
+	StatusSparklinePoints int
 
+	sparklineErr      error // CONSOLE_STATUS_SPARKLINE_POINTS error from FromEnv, reported by Validate
 	statusRefreshErr  error // CONSOLE_STATUS_REFRESH error from FromEnv, reported by Validate
 	staleSweepErr     error // CONSOLE_STALE_SWEEP_INTERVAL error from FromEnv, reported by Validate
 	ingestErr         error // CONSOLE_INGEST_MAX_BATCH error from FromEnv, reported by Validate
@@ -131,6 +137,9 @@ func (c Config) Validate() error {
 	if err := c.validateStatusRefresh(); err != nil {
 		return err
 	}
+	if err := c.validateStatusSparklinePoints(); err != nil {
+		return err
+	}
 	switch c.LogFormat {
 	case LogText, LogJSON:
 		return nil
@@ -155,6 +164,8 @@ func Default() Config {
 		CheckRetentionDays: DefaultCheckRetentionDays,
 		StaleSweepInterval: DefaultStaleSweepInterval,
 		StatusRefresh:      DefaultStatusRefresh,
+
+		StatusSparklinePoints: DefaultStatusSparklinePoints,
 	}
 }
 
@@ -188,6 +199,8 @@ func Default() Config {
 //	                       staleness: unset = 30s, 0 = off, else 1s to 24h
 //	CONSOLE_STATUS_REFRESH  how often the Status page refreshes itself: unset =
 //	                       30s, 0 or off = no auto-refresh, else 5s to 1h
+//	CONSOLE_STATUS_SPARKLINE_POINTS  checks plotted per Status page sparkline:
+//	                       unset = 60, 0 or off = no sparklines, else 10 to 240
 //	CONSOLE_{ADMIN,WRITE,READ,EVAL}_TOKENS  comma-separated API tokens per scope
 //	CONSOLE_{...}_TOKENS_FILE  same, one token per line (blank lines and # comments
 //	                       ignored); setting both NAME and NAME_FILE is an error
@@ -217,6 +230,7 @@ func FromEnv() Config {
 	c.loadCheckRetention()
 	c.loadStaleSweep()
 	c.loadStatusRefresh()
+	c.loadStatusSparklinePoints()
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_METRICS"))) {
 	case "off", "false", "0", "no":
 		c.Metrics = false

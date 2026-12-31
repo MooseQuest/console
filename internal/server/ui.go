@@ -162,6 +162,15 @@ type componentView struct {
 	AgeSpoken     string
 	AgeISO        string
 	AgeSinceAdded bool
+
+	// hasValues is true when the effective check carries numeric values; with a
+	// non-operational or stale state it decides whether history is read.
+	hasValues bool
+	// Spark is the row's sparkline, nil when it has none. Trend is the
+	// page-wide flag (set on every row by attachSparks) that makes the row
+	// render its Trend cell, so an empty cell stays aligned with the others.
+	Spark *sparkView
+	Trend bool
 }
 
 // statusData drives the Status page.
@@ -171,6 +180,10 @@ type statusData struct {
 	// Groups is Components bucketed into sections in the fixed order described
 	// in docs/status.md.
 	Groups []groupView
+
+	// Trend is true when at least one row has a sparkline: the Trend column
+	// exists only then, so a page without charts is unchanged.
+	Trend bool
 
 	// RefreshSeconds is the poll interval rounded up to whole seconds; 0 means
 	// auto-refresh is off and the page renders no polling attributes.
@@ -227,7 +240,10 @@ type groupView struct {
 	// the states are mixed.
 	Counts string
 	Count  int
-	Rows   []componentView
+	// Trend mirrors statusData.Trend (page-wide, not per section), so every
+	// section has the same columns.
+	Trend bool
+	Rows  []componentView
 }
 
 // Plural returns "component" or "components" for the section count.
@@ -288,6 +304,14 @@ func groupComponents(views []componentView) []groupView {
 		out = append(out, g)
 	}
 	return out
+}
+
+// withTrend sets the page-wide Trend flag on every section.
+func withTrend(gs []groupView, trend bool) []groupView {
+	for i := range gs {
+		gs[i].Trend = trend
+	}
+	return gs
 }
 
 func newGroupView(name string, rows []componentView) groupView {
@@ -361,9 +385,11 @@ func (s *Server) buildStatusView(ctx context.Context) (statusData, error) {
 	for _, c := range comps {
 		views = append(views, s.componentViewFor(ctx, c))
 	}
+	trend := s.attachSparks(ctx, views)
 	v := statusData{
 		Components: views,
-		Groups:     groupComponents(views),
+		Groups:     withTrend(groupComponents(views), trend),
+		Trend:      trend,
 		Updated:    now.Format(statusStampLayout),
 		UpdatedISO: now.Format(time.RFC3339),
 	}
@@ -419,7 +445,8 @@ func (s *Server) handleCheckComponentUI(w http.ResponseWriter, r *http.Request) 
 		}
 		views = append(views, s.componentViewFor(ctx, c))
 	}
-	for _, g := range groupComponents(views) {
+	trend := s.attachSparks(ctx, views)
+	for _, g := range withTrend(groupComponents(views), trend) {
 		for _, row := range g.Rows {
 			if row.Key == comp.Key {
 				s.renderPartial(w, "group-section", "status.html", g)
@@ -447,6 +474,7 @@ func viewOf(comp core.Component, check core.Check, hasCheck bool, now time.Time)
 		HasCheck:  hasCheck,
 		Stale:     check.Stale,
 		Push:      comp.Provider == core.ProviderPush,
+		hasValues: len(check.Values) > 0,
 	}
 	if hasCheck {
 		v.CheckedAtText = check.CheckedAt.UTC().Format(statusTimeLayout)

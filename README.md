@@ -346,6 +346,7 @@ A full docs site lives in [`docs/`](docs/) (served via GitHub Pages from `docs/i
 - [Getting started](docs/getting-started.md)
 - [Feature flags](docs/flags.md)
 - [Status monitoring](docs/status.md)
+- [Agent sessions](docs/sessions.md)
 - [Notifications](docs/notifications.md)
 - [Onboarding (Human + AI-Assisted)](docs/onboarding.md)
 - [HTTP API reference](docs/api.md)

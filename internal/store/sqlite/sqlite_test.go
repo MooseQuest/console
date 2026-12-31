@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/moosequest/console/internal/core"
+	"github.com/moosequest/console/internal/store"
 	"github.com/moosequest/console/internal/store/historytest"
+	"github.com/moosequest/console/internal/store/storetest"
 )
 
 var memCounter int64
@@ -743,4 +745,24 @@ func TestChecksObservedAtNullWhenUnset(t *testing.T) {
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM checks WHERE observed_at = '2026-06-01T11:00:00Z'`).Scan(&set); err != nil || set != 1 {
 		t.Errorf("stored observed_at rows = %d (err %v), want 1 in the checked_at format", set, err)
 	}
+}
+
+// TestSessionStoreContract runs the shared agent-session contract.
+func TestSessionStoreContract(t *testing.T) {
+	storetest.RunSessionStoreContract(t, func(t *testing.T) (store.SessionStore, context.Context) {
+		return newStore(t), context.Background()
+	})
+}
+
+// TestSessionStoreContractFile runs the contract on a file-backed database,
+// which uses separate writer and reader pools.
+func TestSessionStoreContractFile(t *testing.T) {
+	storetest.RunSessionStoreContract(t, func(t *testing.T) (store.SessionStore, context.Context) {
+		s, err := Open(context.Background(), filepath.Join(t.TempDir(), "sessions.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		return s, context.Background()
+	})
 }

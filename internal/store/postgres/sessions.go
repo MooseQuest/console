@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -106,6 +107,14 @@ func (s *Store) UpsertSession(ctx context.Context, a core.AgentSession) (bool, e
 
 const sessionColumns = `machine, session_id, session_kind, state, waiting_for, permission_mode, model, version, name, repo, worktree, started_at, last_event_at, updated_at, cost_usd_est, cost_source, tokens_in, tokens_out, tokens_cache_read, tokens_cache_creation, api_errors, retries_exhausted, tool_failures, permission_prompts, subagents_running, subagents_done, workflow_runs, compactions`
 
+// sessionDirection is the primary sort direction of a listing.
+func sessionDirection(f core.SessionFilter) string {
+	if f.OldestFirst {
+		return "ASC"
+	}
+	return "DESC"
+}
+
 // ListSessions implements store.SessionStore.
 func (s *Store) ListSessions(ctx context.Context, f core.SessionFilter) ([]core.AgentSession, error) {
 	q := `SELECT ` + sessionColumns + ` FROM agent_sessions WHERE true`
@@ -114,12 +123,16 @@ func (s *Store) ListSessions(ctx context.Context, f core.SessionFilter) ([]core.
 		args = append(args, f.Machine)
 		q += fmt.Sprintf(` AND machine = $%d`, len(args))
 	}
-	if f.State != "" {
-		args = append(args, f.State)
-		q += fmt.Sprintf(` AND state = $%d`, len(args))
+	if states := f.EffectiveStates(); len(states) > 0 {
+		marks := make([]string, len(states))
+		for i, st := range states {
+			args = append(args, st)
+			marks[i] = fmt.Sprintf(`$%d`, len(args))
+		}
+		q += ` AND state IN (` + strings.Join(marks, `, `) + `)`
 	}
 	args = append(args, store.ClampSessionLimit(f.Limit))
-	q += fmt.Sprintf(` ORDER BY last_event_at DESC, machine, session_id LIMIT $%d`, len(args))
+	q += fmt.Sprintf(` ORDER BY last_event_at `+sessionDirection(f)+`, machine, session_id LIMIT $%d`, len(args))
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, sessionErr("list sessions", err)

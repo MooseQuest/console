@@ -63,6 +63,17 @@ agent_sessions` is optional).
   when the component's latest check changes. A store without check history (a
   store plugin, including `console-plugin-postgres`, until #171) shows no
   column and no error. See [status](docs/status.md#trend-sparklines).
+- Read sessions. `GET /api/sessions` (`read` scope; `ingest` keys get `403`)
+  lists agent sessions as `{sessions, count, truncated, generated_at}` with
+  filters `machine`, `state` (comma-separated), `order` (`newest` or `oldest`)
+  and `limit` (1 to 500, default 100). Unknown or repeated parameters and bad
+  values are `400`, and a store without session support (a store plugin, so
+  Postgres today) answers `501`, never an empty `200`. The MCP tools
+  `sessions_list` and `sessions_waiting` (sessions in `needs_you`, longest
+  waiting first; `include_your_turn` adds `your_turn`) read the same data and
+  mark `name`, `repo` and `worktree` as untrusted text. A `read` key sees every
+  machine (allow-lists limit pushes, not reads). No session value is logged or
+  used as a metric label. See [sessions](docs/sessions.md#reading).
 - Status page auto-refresh. The page now refreshes its component list every
   `CONSOLE_STATUS_REFRESH` (default `30s`; `0` or `off` disables it; otherwise
   `5s` to `1h`) from the new `GET /status/fragment` (`read` scope), which shares

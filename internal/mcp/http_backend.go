@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -249,4 +250,29 @@ func (b *httpBackend) CheckComponent(ctx context.Context, key string) (core.Chec
 func (b *httpBackend) HealthSnapshot(ctx context.Context) (core.Health, error) {
 	var h core.Health
 	return h, b.do(ctx, http.MethodGet, "/api/health", nil, &h)
+}
+
+func (b *httpBackend) ListSessions(ctx context.Context, f core.SessionFilter) (core.SessionList, error) {
+	var l core.SessionList
+	if err := f.Validate(); err != nil {
+		return l, err
+	}
+	q := url.Values{}
+	if f.Machine != "" {
+		q.Set("machine", f.Machine)
+	}
+	if states := f.EffectiveStates(); len(states) > 0 {
+		q.Set("state", strings.Join(states, ","))
+	}
+	if f.OldestFirst {
+		q.Set("order", "oldest")
+	}
+	if f.Limit > 0 {
+		q.Set("limit", strconv.Itoa(f.Limit))
+	}
+	path := "/api/sessions"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	return l, b.do(ctx, http.MethodGet, path, nil, &l)
 }

@@ -239,3 +239,95 @@ func TestAgentSessionFieldAllowList(t *testing.T) {
 		t.Errorf("JSON = %s\nwant   %s", b, golden)
 	}
 }
+
+func TestParseSessionStates(t *testing.T) {
+	const all = "working,your_turn,needs_you,failed,stopped,gone"
+	for _, tc := range []struct {
+		in   string
+		want int
+		ok   bool
+	}{
+		{"working", 1, true},
+		{"needs_you,your_turn", 2, true},
+		{all, 6, true},
+		{"", 0, false},
+		{",", 0, false},
+		{"working,", 0, false},
+		{",working", 0, false},
+		{"working,,gone", 0, false},
+		{"working,working", 0, false},
+		{"working, gone", 0, false},
+		{"Working", 0, false},
+		{"bogus", 0, false},
+		{"working,bogus", 0, false},
+		{all + ",working", 0, false},
+	} {
+		got, err := ParseSessionStates(tc.in)
+		if tc.ok != (err == nil) || len(got) != tc.want && tc.ok {
+			t.Errorf("ParseSessionStates(%q) = %v, %v", tc.in, got, err)
+		}
+		if err != nil {
+			if !errors.Is(err, ErrInvalid) {
+				t.Errorf("%q: error does not match ErrInvalid", tc.in)
+			}
+		}
+	}
+	if _, err := ParseSessionStates("working,SNTL-state-1"); err == nil || strings.Contains(err.Error(), "SNTL") {
+		t.Errorf("error echoes the value: %v", err)
+	}
+}
+
+func TestSessionFilterValidate(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		f    SessionFilter
+		ok   bool
+	}{
+		{"zero", SessionFilter{}, true},
+		{"machine", SessionFilter{Machine: "machine-a"}, true},
+		{"bad machine", SessionFilter{Machine: "Machine A"}, false},
+		{"state", SessionFilter{State: SessionGone}, true},
+		{"bad state", SessionFilter{State: "bogus"}, false},
+		{"states", SessionFilter{States: []string{SessionNeedsYou, SessionYourTurn}}, true},
+		{"duplicate states", SessionFilter{States: []string{SessionGone, SessionGone}}, false},
+		{"unknown state in states", SessionFilter{States: []string{SessionGone, "x"}}, false},
+		{"empty element", SessionFilter{States: []string{""}}, false},
+		{"seven states", SessionFilter{States: []string{"working", "your_turn", "needs_you", "failed", "stopped", "gone", "gone"}}, false},
+		{"state and states", SessionFilter{State: SessionGone, States: []string{SessionWorking}}, false},
+		{"oldest", SessionFilter{OldestFirst: true}, true},
+		{"limit 500", SessionFilter{Limit: 500}, true},
+		{"limit 501", SessionFilter{Limit: 501}, false},
+		{"limit negative", SessionFilter{Limit: -1}, false},
+	} {
+		err := tc.f.Validate()
+		if tc.ok != (err == nil) {
+			t.Errorf("%s: Validate() = %v", tc.name, err)
+		}
+		if err != nil && !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: error does not match ErrInvalid", tc.name)
+		}
+	}
+}
+
+func TestSessionFilterEffectiveStates(t *testing.T) {
+	if got := (SessionFilter{}).EffectiveStates(); got != nil {
+		t.Errorf("zero filter: %v", got)
+	}
+	if got := (SessionFilter{State: SessionGone}).EffectiveStates(); len(got) != 1 || got[0] != SessionGone {
+		t.Errorf("State: %v", got)
+	}
+	if got := (SessionFilter{States: []string{"working", "gone"}}).EffectiveStates(); len(got) != 2 {
+		t.Errorf("States: %v", got)
+	}
+}
+
+func TestSessionListJSONShape(t *testing.T) {
+	b, err := json.Marshal(SessionList{Sessions: []AgentSession{}, GeneratedAt: time.Date(2026, 12, 31, 0, 5, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"sessions":[],"count":0,"truncated":false,"generated_at":"2026-12-31T00:05:00Z"}`
+	if string(b) != want {
+		t.Errorf("got %s, want %s", b, want)
+	}
+}

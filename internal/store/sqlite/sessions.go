@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/moosequest/console/internal/core"
@@ -101,6 +102,14 @@ func (s *Store) UpsertSession(ctx context.Context, a core.AgentSession) (bool, e
 
 const sessionColumns = `machine, session_id, session_kind, state, waiting_for, permission_mode, model, version, name, repo, worktree, started_at, last_event_at, updated_at, cost_usd_est, cost_source, tokens_in, tokens_out, tokens_cache_read, tokens_cache_creation, api_errors, retries_exhausted, tool_failures, permission_prompts, subagents_running, subagents_done, workflow_runs, compactions`
 
+// sessionDirection is the primary sort direction of a listing.
+func sessionDirection(f core.SessionFilter) string {
+	if f.OldestFirst {
+		return "ASC"
+	}
+	return "DESC"
+}
+
 // ListSessions implements store.SessionStore.
 func (s *Store) ListSessions(ctx context.Context, f core.SessionFilter) ([]core.AgentSession, error) {
 	q := `SELECT ` + sessionColumns + ` FROM agent_sessions WHERE 1 = 1`
@@ -109,11 +118,13 @@ func (s *Store) ListSessions(ctx context.Context, f core.SessionFilter) ([]core.
 		q += ` AND machine = ?`
 		args = append(args, f.Machine)
 	}
-	if f.State != "" {
-		q += ` AND state = ?`
-		args = append(args, f.State)
+	if states := f.EffectiveStates(); len(states) > 0 {
+		q += ` AND state IN (?` + strings.Repeat(`, ?`, len(states)-1) + `)`
+		for _, st := range states {
+			args = append(args, st)
+		}
 	}
-	q += ` ORDER BY last_event_at DESC, machine, session_id LIMIT ?`
+	q += ` ORDER BY last_event_at ` + sessionDirection(f) + `, machine, session_id LIMIT ?`
 	args = append(args, store.ClampSessionLimit(f.Limit))
 	rows, err := s.rdb.QueryContext(ctx, q, args...)
 	if err != nil {

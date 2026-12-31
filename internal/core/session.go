@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -119,12 +120,121 @@ type NamedCounter struct {
 	Value *int64
 }
 
+// Limits of a session listing (GET /api/sessions and the MCP tools).
+const (
+	// SessionListDefaultLimit is the row cap when a caller names none.
+	SessionListDefaultLimit = 100
+	// SessionListMaxLimit is the largest row cap a caller may ask for.
+	SessionListMaxLimit = 500
+)
+
 // SessionFilter selects sessions for listing. Empty fields match everything.
 type SessionFilter struct {
 	Machine string
-	State   string
+	// State matches one state. It means a one-element States; setting both is
+	// a validation error.
+	State string
+	// States matches any of the listed states (at most six, distinct).
+	States []string
+	// OldestFirst reverses the primary order to last_event_at ascending; the
+	// machine and session_id tie-break is the same either way.
+	OldestFirst bool
 	// Limit is clamped by the store to 1..1000; zero means 100.
 	Limit int
+}
+
+// EffectiveStates returns the states the filter matches (State as one
+// element, or States); nil means every state.
+func (f SessionFilter) EffectiveStates() []string {
+	if f.State != "" {
+		return []string{f.State}
+	}
+	return f.States
+}
+
+// Validate checks a filter against the shared listing rules, so the HTTP
+// handler and the MCP tools cannot disagree. Errors wrap ErrInvalid, name the
+// parameter and never echo a value. A zero Limit is allowed (the default).
+func (f SessionFilter) Validate() error {
+	if f.Machine != "" && !sessionMachineRe.MatchString(f.Machine) {
+		return paramError("machine must match " + sessionMachineRe.String())
+	}
+	if f.State != "" && len(f.States) > 0 {
+		return paramError("state and states cannot both be set")
+	}
+	if f.State != "" && !IsSessionState(f.State) {
+		return errSessionStates
+	}
+	if len(f.States) > 0 {
+		if _, err := checkSessionStates(f.States); err != nil {
+			return err
+		}
+	}
+	if f.Limit < 0 || f.Limit > SessionListMaxLimit {
+		return paramError(fmt.Sprintf("limit must be a whole number from 1 to %d", SessionListMaxLimit))
+	}
+	return nil
+}
+
+var errSessionStates = paramError("state must be one or more of: " + strings.Join(sessionStateNames, ", "))
+
+// paramError is a listing-parameter error: its text is the bare message (it is
+// sent to clients as is, and never contains a value) and it matches ErrInvalid.
+type paramError string
+
+func (e paramError) Error() string        { return string(e) }
+func (e paramError) Is(target error) bool { return target == ErrInvalid }
+
+var sessionStateNames = []string{SessionWorking, SessionYourTurn, SessionNeedsYou, SessionFailed, SessionStopped, SessionGone}
+
+// checkSessionStates requires 1 to 6 distinct, known states.
+func checkSessionStates(states []string) ([]string, error) {
+	if len(states) == 0 || len(states) > len(sessionStateNames) {
+		return nil, errSessionStates
+	}
+	seen := map[string]bool{}
+	for _, s := range states {
+		if !IsSessionState(s) || seen[s] {
+			return nil, errSessionStates
+		}
+		seen[s] = true
+	}
+	return states, nil
+}
+
+// ParseSessionStates parses the comma-separated state parameter: one to six
+// distinct session states, no empty element, no spaces. The error names the
+// parameter and never echoes the value.
+func ParseSessionStates(raw string) ([]string, error) {
+	return checkSessionStates(strings.Split(raw, ","))
+}
+
+// NewSessionList builds the listing envelope from rows read with a limit of
+// limit+1: more than limit rows means the cap cut the list, so the extra row
+// is dropped and Truncated is set. A nil rows slice becomes an empty one.
+func NewSessionList(rows []AgentSession, limit int, now time.Time) SessionList {
+	if rows == nil {
+		rows = []AgentSession{}
+	}
+	l := SessionList{Sessions: rows, GeneratedAt: now.UTC()}
+	if len(rows) > limit {
+		l.Sessions, l.Truncated = rows[:limit], true
+	}
+	l.Count = len(l.Sessions)
+	return l
+}
+
+// SessionList is a page of sessions with the server clock, shared by the HTTP
+// route, the MCP engine backend and the HTTP backend.
+type SessionList struct {
+	// Sessions is never nil on a successful read.
+	Sessions []AgentSession `json:"sessions"`
+	Count    int            `json:"count"`
+	// Truncated is true when more rows matched than the limit allowed.
+	Truncated bool `json:"truncated"`
+	// GeneratedAt is the server clock when the list was read; clients compute
+	// waiting time against it, not against their own clock.
+	GeneratedAt time.Time `json:"generated_at"`
 }
 
 // IsSessionState reports whether s is one of the six session states.

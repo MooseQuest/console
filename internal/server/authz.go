@@ -45,6 +45,7 @@ var routeScopes = map[string]scopeRule{
 	"GET /api/components":              need(auth.Read),
 	"GET /api/components/{key}":        need(auth.Read),
 	"GET /api/components/{key}/checks": need(auth.Read),
+	"GET /api/sessions":                need(auth.Read),
 	"GET /{$}":                         need(auth.Read),
 	"GET /flags":                       need(auth.Read),
 	"GET /status":                      need(auth.Read),

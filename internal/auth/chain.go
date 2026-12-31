@@ -93,7 +93,7 @@ func (c *Chain) AuthenticateDigest(d [sha256.Size]byte) (Principal, error) {
 		return Principal{}, ErrUnauthenticated
 	}
 	c.touch(ctx, k.ID, now)
-	return Principal{Name: k.Name, Scope: k.Scope, KeyID: k.ID}, nil
+	return Principal{Name: k.Name, Scope: k.Scope, KeyID: k.ID, IngestAllow: k.IngestAllow}, nil
 }
 
 func (c *Chain) touch(ctx context.Context, id string, now time.Time) {

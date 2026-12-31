@@ -19,8 +19,11 @@ import (
 // same engine the CLI uses.
 
 const (
-	// maxKeyBodyBytes caps the create-key request body.
+	// maxKeyBodyBytes caps the dashboard create-key form body.
 	maxKeyBodyBytes = 4 << 10 // 4 KiB
+	// maxKeyJSONBytes caps the create-key and set-allow-list JSON bodies. It
+	// leaves room for a full allow-list (32 patterns of up to 253 bytes).
+	maxKeyJSONBytes = 16 << 10
 	// defaultAuditLimit and maxAuditLimit bound GET /api/auth/audit.
 	defaultAuditLimit = 100
 	maxAuditLimit     = 1000
@@ -40,6 +43,8 @@ type keyView struct {
 	ExpiresAt  *string `json:"expires_at"`
 	LastUsedAt *string `json:"last_used_at"`
 	RevokedAt  *string `json:"revoked_at"`
+	// IngestAllow is always an array, never null or absent.
+	IngestAllow []string `json:"ingest_allow"`
 }
 
 // createdKeyView is keyView plus the plaintext token, returned exactly once.
@@ -56,6 +61,7 @@ type auditView struct {
 	Action    string  `json:"action"`
 	Target    string  `json:"target"`
 	RequestID string  `json:"request_id"`
+	Detail    string  `json:"detail"`
 }
 
 func viewTime(t time.Time) *string {
@@ -78,6 +84,7 @@ func newKeyView(k auth.Key, now time.Time) keyView {
 		ID: k.ID, Name: k.Name, Scope: k.Scope.String(), Status: status,
 		CreatedAt: viewTime(k.CreatedAt), ExpiresAt: viewTime(k.ExpiresAt),
 		LastUsedAt: viewTime(k.LastUsedAt), RevokedAt: viewTime(k.RevokedAt),
+		IngestAllow: append([]string{}, k.IngestAllow...),
 	}
 }
 
@@ -114,19 +121,22 @@ type createKeyRequest struct {
 	Name      string  `json:"name"`
 	Scope     string  `json:"scope"`
 	ExpiresAt *string `json:"expires_at"`
+	// IngestAllow is the optional ingest allow-list (see auth.NormalizePatterns).
+	IngestAllow []string `json:"ingest_allow"`
 }
 
-// handleCreateKey creates a managed key and returns it with 201, including the
-// plaintext token, which is never shown again.
-func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
-	ks := s.keyStore(w)
-	if ks == nil {
-		return
-	}
-	var req createKeyRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxKeyBodyBytes))
+// setAllowRequest is the PATCH /api/auth/keys/{id} body. The list is required
+// (an empty array clears it) so a typo cannot silently clear a list.
+type setAllowRequest struct {
+	IngestAllow *[]string `json:"ingest_allow"`
+}
+
+// decodeKeyBody strictly decodes a capped JSON body into dst. It writes the
+// error response and returns false on failure.
+func decodeKeyBody(w http.ResponseWriter, r *http.Request, dst any, what string) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxKeyJSONBytes))
 	dec.DisallowUnknownFields()
-	err := dec.Decode(&req)
+	err := dec.Decode(dst)
 	if err == nil {
 		// Reject trailing content after the object.
 		if _, terr := dec.Token(); terr != io.EOF {
@@ -137,9 +147,23 @@ func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			writeJSON(w, http.StatusRequestEntityTooLarge, errBody{Error: "request body too large"})
-			return
+			return false
 		}
-		badRequest(w, "invalid key JSON")
+		badRequest(w, what)
+		return false
+	}
+	return true
+}
+
+// handleCreateKey creates a managed key and returns it with 201, including the
+// plaintext token, which is never shown again.
+func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
+	ks := s.keyStore(w)
+	if ks == nil {
+		return
+	}
+	var req createKeyRequest
+	if !decodeKeyBody(w, r, &req, "invalid key JSON") {
 		return
 	}
 	scope, err := auth.ParseScope(req.Scope)
@@ -168,6 +192,7 @@ func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 	n := auth.NewKey{
 		Name: req.Name, Scope: scope, ExpiresAt: expires,
 		Principal: name, RequestID: RequestID(r.Context()), Now: now,
+		IngestAllow: req.IngestAllow,
 	}
 	if authed {
 		n.Ceiling = p.Scope
@@ -193,6 +218,45 @@ func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("key created but audit write failed", "err", res.AuditErr, "request_id", RequestID(r.Context()))
 	}
 	writeJSON(w, http.StatusCreated, createdKeyView{keyView: newKeyView(res.Key, now), Key: res.Token})
+}
+
+// handleSetIngestAllow replaces a key's ingest allow-list (PATCH
+// /api/auth/keys/{id}) and returns the updated key view. Unknown id is 404, a
+// revoked key 409, an invalid pattern or a list on a read or eval key 400.
+func (s *Server) handleSetIngestAllow(w http.ResponseWriter, r *http.Request) {
+	ks := s.keyStore(w)
+	if ks == nil {
+		return
+	}
+	var req setAllowRequest
+	if !decodeKeyBody(w, r, &req, "invalid key JSON") {
+		return
+	}
+	if req.IngestAllow == nil {
+		badRequest(w, "ingest_allow is required (use [] to clear the list)")
+		return
+	}
+	_, name, _ := actor(r)
+	now := time.Now().UTC()
+	res, err := auth.SetManagedIngestAllow(r.Context(), ks, r.PathValue("id"), *req.IngestAllow, name, RequestID(r.Context()), now)
+	switch {
+	case errors.Is(err, auth.ErrInvalidKey):
+		badRequest(w, strings.TrimPrefix(err.Error(), auth.ErrInvalidKey.Error()+": "))
+		return
+	case errors.Is(err, auth.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, errBody{Error: "key not found"})
+		return
+	case errors.Is(err, auth.ErrAlreadyRevoked):
+		writeJSON(w, http.StatusConflict, errBody{Error: "key already revoked"})
+		return
+	case err != nil:
+		s.internalError(w, r, "set ingest allow-list failed", err)
+		return
+	}
+	if res.AuditErr != nil {
+		s.log.Error("ingest allow-list changed but audit write failed", "err", res.AuditErr, "request_id", RequestID(r.Context()))
+	}
+	writeJSON(w, http.StatusOK, newKeyView(res.Key, now))
 }
 
 // handleListKeys returns every managed key (never digests or tokens).
@@ -282,7 +346,7 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	out := make([]auditView, 0, len(evs))
 	for _, e := range evs {
 		out = append(out, auditView{ID: e.ID, At: viewTime(e.At), Principal: e.Principal,
-			Action: e.Action, Target: e.Target, RequestID: e.RequestID})
+			Action: e.Action, Target: e.Target, RequestID: e.RequestID, Detail: e.Detail})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

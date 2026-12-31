@@ -161,12 +161,17 @@ func validIngestKey(k string) bool {
 }
 
 // ingestAuthorizer decides whether a principal may push to a component key.
-// It is nil until a per-key allow-list is configured; a nil authorizer allows
-// every key the scope already reaches.
+// The default is defaultIngestAuthz (the per-key allow-list); it only runs
+// when a principal exists, so with auth disabled nothing is restricted.
 type ingestAuthorizer func(ctx context.Context, p auth.Principal, key string) error
 
-// WithIngestAuthorizer installs the per-key authorizer consulted for every
-// record of a batch before anything is applied. Call before Handler.
+// defaultIngestAuthz applies the key's ingest allow-list (auth.Principal.MayIngest).
+func defaultIngestAuthz(_ context.Context, p auth.Principal, key string) error {
+	return p.MayIngest(key)
+}
+
+// WithIngestAuthorizer replaces the default per-key authorizer consulted for
+// every record of a batch before anything is applied. Call before Handler.
 func (s *Server) WithIngestAuthorizer(a func(ctx context.Context, p auth.Principal, key string) error) *Server {
 	s.ingestAuthz = a
 	return s
@@ -227,6 +232,9 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		}
 		if l.badKey != "" {
 			attrs = append(attrs, "key", l.badKey)
+		}
+		if l.reason != "" {
+			attrs = append(attrs, "reason", l.reason)
 		}
 		s.log.Info("ingest", attrs...)
 		for outcome, n := range map[string]int{outcomeApplied: l.applied, outcomeDuplicate: l.duplicate, outcomeRejected: l.rejected} {
@@ -297,6 +305,7 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		for i, k := range keys {
 			if err := s.ingestAuthz(r.Context(), p, k); err != nil {
 				l.badKey = clip(k, ingestLogKeyBytes)
+				l.reason = "not_allowed"
 				reject(http.StatusForbidden, n, fmt.Sprintf("records[%d]: key %q is not permitted for this credential", i, clip(k, ingestErrFieldBytes)))
 				return
 			}
@@ -352,6 +361,7 @@ type ingestLine struct {
 	rejected         int
 	status           int
 	badKey           string
+	reason           string
 }
 
 // decodeRecord reads the kind of a raw record, then decodes it strictly with

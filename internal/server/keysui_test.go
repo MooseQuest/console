@@ -571,3 +571,33 @@ func TestKeysAuthDisabled(t *testing.T) {
 		t.Errorf("events = %+v", evs)
 	}
 }
+
+// TestKeysPageShowsIngestAllowReadOnly: the dashboard lists each key's allow
+// list (read-only: the create form has no field for it) and explains an empty
+// ingest list.
+func TestKeysPageShowsIngestAllowReadOnly(t *testing.T) {
+	e := newKeysEnv(t, config.Config{})
+	mustCreate(t, e, `{"name":"listed","scope":"ingest","ingest_allow":["claude.machine-a.*","job.nightly"]}`)
+	mustCreate(t, e, `{"name":"bare-ingest","scope":"ingest"}`)
+	mustCreate(t, e, `{"name":"free-writer","scope":"write"}`)
+	mustCreate(t, e, `{"name":"limited-writer","scope":"write","ingest_allow":["a.b"]}`)
+	mustCreate(t, e, `{"name":"reader","scope":"read"}`)
+	c, _ := uiAdmin(t, e)
+	body := e.cookieReq(c, "GET", "/keys", "").Body.String()
+	for _, want := range []string{
+		"Ingest allow", "claude.machine-a.*", "job.nightly", "a.b",
+		"None: ingest is denied until a list is set", "Unrestricted",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("keys page lacks %q", want)
+		}
+	}
+	// Read-only: the create form takes no allow-list input.
+	if strings.Contains(body, `name="ingest_allow"`) || strings.Contains(body, `name="allow"`) {
+		t.Error("dashboard offers an allow-list editor")
+	}
+	// Exactly one key (the bare ingest key) shows the denied hint.
+	if n := strings.Count(body, "None: ingest is denied until a list is set"); n != 1 {
+		t.Errorf("denied hint shown %d times, want 1", n)
+	}
+}

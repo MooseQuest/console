@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -51,7 +52,7 @@ func parseScope(s string) (auth.Scope, error) {
 	return 0, fmt.Errorf("unknown scope %q", s)
 }
 
-const keyColumns = `id, name, digest, scope, created_at, expires_at, last_used_at, revoked_at`
+const keyColumns = `id, name, digest, scope, created_at, expires_at, last_used_at, revoked_at, ingest_allow`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -61,8 +62,9 @@ func scanKey(r rowScanner) (auth.Key, error) {
 		digest                 []byte
 		scope, created         string
 		expires, used, revoked sql.NullString
+		allow                  string
 	)
-	if err := r.Scan(&k.ID, &k.Name, &digest, &scope, &created, &expires, &used, &revoked); err != nil {
+	if err := r.Scan(&k.ID, &k.Name, &digest, &scope, &created, &expires, &used, &revoked, &allow); err != nil {
 		return auth.Key{}, err
 	}
 	if len(digest) != sha256.Size {
@@ -85,7 +87,29 @@ func scanKey(r rowScanner) (auth.Key, error) {
 	if k.RevokedAt, err = parseKeyTime(revoked); err != nil {
 		return auth.Key{}, fmt.Errorf("key %q: revoked_at: %w", k.ID, err)
 	}
+	k.IngestAllow = decodeAllow(allow)
 	return k, nil
+}
+
+// decodeAllow reads a stored allow-list. Malformed JSON reads as an empty
+// list, which fails closed for an ingest key (deny-all).
+func decodeAllow(s string) []string {
+	out := []string{}
+	if err := json.Unmarshal([]byte(s), &out); err != nil || out == nil {
+		return []string{}
+	}
+	return out
+}
+
+func encodeAllow(patterns []string) (string, error) {
+	if patterns == nil {
+		patterns = []string{}
+	}
+	b, err := json.Marshal(patterns)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 // CreateKey implements auth.KeyStore. A name collision returns
@@ -95,10 +119,14 @@ func (s *Store) CreateKey(ctx context.Context, k auth.Key) error {
 	if !k.Scope.Valid() {
 		return fmt.Errorf("create key: invalid scope %d", int(k.Scope))
 	}
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO api_keys (`+keyColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+	allow, err := encodeAllow(k.IngestAllow)
+	if err != nil {
+		return fmt.Errorf("create key: %w", err)
+	}
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO api_keys (`+keyColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		k.ID, k.Name, k.Digest[:], k.Scope.String(), fmtKeyTime(k.CreatedAt),
-		nullKeyTime(k.ExpiresAt), nullKeyTime(k.LastUsedAt), nullKeyTime(k.RevokedAt))
+		nullKeyTime(k.ExpiresAt), nullKeyTime(k.LastUsedAt), nullKeyTime(k.RevokedAt), allow)
 	if err == nil {
 		return nil
 	}
@@ -180,6 +208,41 @@ func (s *Store) RevokeKey(ctx context.Context, id string) error {
 	return auth.ErrAlreadyRevoked
 }
 
+// SetIngestAllow implements auth.KeyStore. The read of the previous list and
+// the update run in one transaction.
+func (s *Store) SetIngestAllow(ctx context.Context, id string, patterns []string) ([]string, error) {
+	enc, err := encodeAllow(patterns)
+	if err != nil {
+		return nil, fmt.Errorf("set ingest allow: %w", err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("set ingest allow: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var (
+		prev    string
+		revoked sql.NullString
+	)
+	err = tx.QueryRowContext(ctx, `SELECT ingest_allow, revoked_at FROM api_keys WHERE id = ?`, id).Scan(&prev, &revoked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, auth.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("set ingest allow: %w", err)
+	}
+	if revoked.Valid {
+		return nil, auth.ErrAlreadyRevoked
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE api_keys SET ingest_allow = ? WHERE id = ?`, enc, id); err != nil {
+		return nil, fmt.Errorf("set ingest allow: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("set ingest allow: %w", err)
+	}
+	return decodeAllow(prev), nil
+}
+
 // TouchKey implements auth.KeyStore.
 func (s *Store) TouchKey(ctx context.Context, id string, at time.Time) error {
 	res, err := s.db.ExecContext(ctx,
@@ -200,9 +263,9 @@ func (s *Store) TouchKey(ctx context.Context, id string, at time.Time) error {
 // AppendAudit implements auth.KeyStore.
 func (s *Store) AppendAudit(ctx context.Context, e auth.Event) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO audit_events (id, at, principal, action, target, request_id)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		e.ID, fmtKeyTime(e.At), e.Principal, e.Action, e.Target, e.RequestID)
+		`INSERT INTO audit_events (id, at, principal, action, target, request_id, detail)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		e.ID, fmtKeyTime(e.At), e.Principal, e.Action, e.Target, e.RequestID, e.Detail)
 	if err != nil {
 		return fmt.Errorf("append audit: %w", err)
 	}
@@ -216,7 +279,7 @@ func (s *Store) ListAudit(ctx context.Context, f auth.AuditFilter) ([]auth.Event
 		q    strings.Builder
 		args []any
 	)
-	q.WriteString(`SELECT id, at, principal, action, target, request_id FROM audit_events`)
+	q.WriteString(`SELECT id, at, principal, action, target, request_id, detail FROM audit_events`)
 	if !f.Since.IsZero() {
 		q.WriteString(` WHERE at >= ?`)
 		args = append(args, fmtKeyTime(f.Since))
@@ -237,7 +300,7 @@ func (s *Store) ListAudit(ctx context.Context, f auth.AuditFilter) ([]auth.Event
 			e  auth.Event
 			at string
 		)
-		if err := rows.Scan(&e.ID, &at, &e.Principal, &e.Action, &e.Target, &e.RequestID); err != nil {
+		if err := rows.Scan(&e.ID, &at, &e.Principal, &e.Action, &e.Target, &e.RequestID, &e.Detail); err != nil {
 			return nil, fmt.Errorf("list audit: %w", err)
 		}
 		t, err := parseKeyTime(sql.NullString{String: at, Valid: true})

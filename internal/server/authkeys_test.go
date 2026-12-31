@@ -115,7 +115,7 @@ func decode[T any](t *testing.T, rr *httptest.ResponseRecorder) T {
 
 var keyRoutes = []struct{ method, path string }{
 	{"POST", "/api/auth/keys"}, {"GET", "/api/auth/keys"},
-	{"DELETE", "/api/auth/keys/x"}, {"GET", "/api/auth/audit"},
+	{"DELETE", "/api/auth/keys/x"}, {"PATCH", "/api/auth/keys/x"}, {"GET", "/api/auth/audit"},
 }
 
 func TestKeyAPIScopes(t *testing.T) {
@@ -218,7 +218,7 @@ func TestCreateKeyValidation(t *testing.T) {
 		{"unknown field", `{"name":"a","scope":"read","extra":1}`, 400},
 		{"not json", `nope`, 400},
 		{"trailing data", `{"name":"a","scope":"read"}{}`, 400},
-		{"too large", `{"name":"a","scope":"read","pad":"` + strings.Repeat("x", 5000) + `"}`, 413},
+		{"too large", `{"name":"a","scope":"read","pad":"` + strings.Repeat("x", 17000) + `"}`, 413},
 	}
 	for _, c := range cases {
 		if rr := e.req("POST", "/api/auth/keys", c.body, tokAdmin); rr.Code != c.want {

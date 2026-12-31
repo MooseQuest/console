@@ -142,3 +142,118 @@ func TestIngestKeyAuditEvents(t *testing.T) {
 		t.Errorf("revoked ingest key authenticated: %v", err)
 	}
 }
+
+func TestCreateManagedKeyIngestAllow(t *testing.T) {
+	ctx := context.Background()
+	ks := NewMemKeyStore()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	res, err := CreateManagedKey(ctx, ks, NewKey{Name: "c", Scope: Ingest, Principal: "p", Now: now,
+		IngestAllow: []string{"b.*", "a.x", "a.x"}})
+	if err != nil || res.AuditErr != nil {
+		t.Fatalf("create: %v %v", err, res.AuditErr)
+	}
+	if want := []string{"a.x", "b.*"}; !equalStrings(res.Key.IngestAllow, want) {
+		t.Errorf("stored list = %v, want %v", res.Key.IngestAllow, want)
+	}
+	got, _ := ks.LookupKey(ctx, sha256.Sum256([]byte(res.Token)))
+	if !equalStrings(got.IngestAllow, []string{"a.x", "b.*"}) {
+		t.Errorf("persisted list = %v", got.IngestAllow)
+	}
+	evs, _ := ks.ListAudit(ctx, AuditFilter{})
+	if len(evs) != 1 || evs[0].Action != ActionKeyCreate || evs[0].Detail != `{"ingest_allow":["a.x","b.*"]}` {
+		t.Errorf("create audit = %+v", evs)
+	}
+
+	// No list: no detail.
+	res2, _ := CreateManagedKey(ctx, ks, NewKey{Name: "w", Scope: Write, Principal: "p", Now: now})
+	evs, _ = ks.ListAudit(ctx, AuditFilter{})
+	for _, e := range evs {
+		if e.Target == res2.Key.ID && e.Detail != "" {
+			t.Errorf("no-list create has detail %q", e.Detail)
+		}
+	}
+
+	// Rejections create nothing.
+	n0, _ := ks.ListKeys(ctx)
+	for name, nk := range map[string]NewKey{
+		"bad pattern":    {Name: "x1", Scope: Ingest, Now: now, IngestAllow: []string{"ok.a", "*"}},
+		"read with list": {Name: "x2", Scope: Read, Now: now, IngestAllow: []string{"a.b"}},
+		"eval with list": {Name: "x3", Scope: Eval, Now: now, IngestAllow: []string{"a.b"}},
+	} {
+		if _, err := CreateManagedKey(ctx, ks, nk); !errors.Is(err, ErrInvalidKey) {
+			t.Errorf("%s: err = %v, want ErrInvalidKey", name, err)
+		}
+	}
+	if n1, _ := ks.ListKeys(ctx); len(n1) != len(n0) {
+		t.Errorf("rejected creates stored %d keys", len(n1)-len(n0))
+	}
+	// An empty list on read is fine.
+	if _, err := CreateManagedKey(ctx, ks, NewKey{Name: "r", Scope: Read, Now: now, IngestAllow: []string{}}); err != nil {
+		t.Errorf("read with empty list: %v", err)
+	}
+}
+
+func TestSetManagedIngestAllow(t *testing.T) {
+	ctx := context.Background()
+	ks := NewMemKeyStore()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	ing, _ := CreateManagedKey(ctx, ks, NewKey{Name: "ing", Scope: Ingest, Now: now})
+	rd, _ := CreateManagedKey(ctx, ks, NewKey{Name: "rd", Scope: Read, Now: now})
+
+	res, err := SetManagedIngestAllow(ctx, ks, ing.Key.ID, []string{"b.*", "a.x"}, "alice", "req-1", now)
+	if err != nil || res.AuditErr != nil || len(res.Prev) != 0 || !equalStrings(res.Key.IngestAllow, []string{"a.x", "b.*"}) {
+		t.Fatalf("set = %+v, %v", res, err)
+	}
+	res, err = SetManagedIngestAllow(ctx, ks, ing.Key.ID, []string{"c.d"}, "alice", "req-2", now.Add(time.Second))
+	if err != nil || !equalStrings(res.Prev, []string{"a.x", "b.*"}) {
+		t.Fatalf("replace = %+v, %v", res, err)
+	}
+	evs, _ := ks.ListAudit(ctx, AuditFilter{})
+	if evs[0].Action != ActionKeyAllowSet || evs[0].Target != ing.Key.ID || evs[0].Principal != "alice" || evs[0].RequestID != "req-2" ||
+		evs[0].Detail != `{"from":["a.x","b.*"],"to":["c.d"]}` {
+		t.Errorf("audit = %+v", evs[0])
+	}
+	// Clearing records an empty "to", never null.
+	if _, err := SetManagedIngestAllow(ctx, ks, ing.Key.ID, nil, "alice", "", now.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	evs, _ = ks.ListAudit(ctx, AuditFilter{})
+	if evs[0].Detail != `{"from":["c.d"],"to":[]}` {
+		t.Errorf("clear audit detail = %q", evs[0].Detail)
+	}
+
+	if _, err := SetManagedIngestAllow(ctx, ks, "nope", []string{"a.b"}, "p", "", now); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown id: %v", err)
+	}
+	if _, err := SetManagedIngestAllow(ctx, ks, ing.Key.ID, []string{"*"}, "p", "", now); !errors.Is(err, ErrInvalidKey) {
+		t.Errorf("bad pattern: %v", err)
+	}
+	if _, err := SetManagedIngestAllow(ctx, ks, rd.Key.ID, []string{"a.b"}, "p", "", now); !errors.Is(err, ErrInvalidKey) {
+		t.Errorf("list on read key: %v", err)
+	}
+	if _, err := SetManagedIngestAllow(ctx, ks, rd.Key.ID, nil, "p", "", now); err != nil {
+		t.Errorf("clearing an already-empty read key list: %v", err)
+	}
+	n := len(evs)
+	_ = ks.RevokeKey(ctx, ing.Key.ID)
+	if _, err := SetManagedIngestAllow(ctx, ks, ing.Key.ID, []string{"a.b"}, "p", "", now); !errors.Is(err, ErrAlreadyRevoked) {
+		t.Errorf("revoked: %v", err)
+	}
+	// Failed calls audit nothing (the one successful read-key clear above adds one).
+	if evs, _ := ks.ListAudit(ctx, AuditFilter{}); len(evs) != n+1 {
+		t.Errorf("failed sets recorded audit events: %d -> %d", n, len(evs))
+	}
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

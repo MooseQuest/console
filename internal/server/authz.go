@@ -70,6 +70,7 @@ var routeScopes = map[string]scopeRule{
 	"POST /api/auth/keys":        need(auth.Admin),
 	"GET /api/auth/keys":         need(auth.Admin),
 	"DELETE /api/auth/keys/{id}": need(auth.Admin),
+	"PATCH /api/auth/keys/{id}":  need(auth.Admin),
 	"GET /api/auth/audit":        need(auth.Admin),
 
 	// admin dashboard pages for the same keys (see keysui.go).

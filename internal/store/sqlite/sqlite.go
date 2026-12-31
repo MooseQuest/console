@@ -115,6 +115,8 @@ func addMissingColumns(ctx context.Context, db *sql.DB) error {
 		{"checks", "vals", `ALTER TABLE checks ADD COLUMN vals TEXT`},
 		{"checks", "unit", `ALTER TABLE checks ADD COLUMN unit TEXT NOT NULL DEFAULT ''`},
 		{"checks", "observed_at", `ALTER TABLE checks ADD COLUMN observed_at TEXT`},
+		{"api_keys", "ingest_allow", `ALTER TABLE api_keys ADD COLUMN ingest_allow TEXT NOT NULL DEFAULT '[]'`},
+		{"audit_events", "detail", `ALTER TABLE audit_events ADD COLUMN detail TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, a := range adds {
 		var n int

@@ -98,6 +98,10 @@ type Principal struct {
 	// KeyID is the id of the managed key backing the request. It is empty for
 	// env-defined tokens.
 	KeyID string
+	// IngestAllow is the managed key's normalized ingest allow-list, copied
+	// from the key on every request. Empty for env-defined tokens. See
+	// MayIngest.
+	IngestAllow []string
 }
 
 // Authenticator turns a request into a Principal or ErrUnauthenticated.

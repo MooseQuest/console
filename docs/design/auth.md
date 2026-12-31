@@ -97,8 +97,8 @@ mint a scope only if its own scope allows it. The key routes themselves need
 `admin`, so in practice only an `admin` key mints keys, `ingest` included, and
 an `ingest` key mints nothing. An `ingest` token cannot
 sign in to the dashboard. There is no environment variable for `ingest` tokens;
-they are managed keys only, so a later per-key allow-list can attach to a key
-id. `POST .../check` is `write`
+they are managed keys only, so a per-key ingest allow-list (section 5) attaches
+to a key id. `POST .../check` is `write`
 because it triggers outbound requests and persists results. The route-to-scope
 map is a single table in `internal/server` keyed by mux pattern, with a test
 asserting that every registered route has an entry (a new route without a scope
@@ -363,6 +363,51 @@ chronological, and the statements live in the embedded `schema.sql`, which runs
 on every open.)
 
 Rollback: older binaries ignore the extra tables; dropping them loses only keys.
+
+### Ingest allow-lists
+
+A managed key may carry an allow-list of component-key patterns that restricts
+`POST /api/ingest` (user-facing reference: `docs/api.md`, "Ingest allow-lists").
+Two additive SQLite columns, added on open behind the usual `pragma_table_info`
+guard (no table rebuild, no row rewrite), carry it:
+
+```sql
+ALTER TABLE api_keys ADD COLUMN ingest_allow TEXT NOT NULL DEFAULT '[]';
+  -- JSON array of strings, stored normalized: validated, deduplicated, sorted
+ALTER TABLE audit_events ADD COLUMN detail TEXT NOT NULL DEFAULT '';
+  -- JSON describing the change (for key.allow.set: {"from":[...],"to":[...]})
+```
+
+- **Where it is enforced.** `Chain.AuthenticateDigest` reads the key on every
+  request and copies the list onto `Principal.IngestAllow`, so an edit applies
+  on the next request with no cache. The server installs
+  `Principal.MayIngest` as the default per-record authorizer. It runs for every
+  record of a batch before the component-existence check, so one out-of-list
+  record fails the batch with `403` and nothing is stored, and a restricted key
+  cannot probe components outside its list.
+- **Rules, in order.** A principal with no key id (an env token) is allowed,
+  unless its scope is `ingest` (not configurable, so it fails closed). An empty
+  list allows every record except for an `ingest` key, which is denied every
+  record. Otherwise the record's key must match a pattern. The list never
+  gates any route other than `POST /api/ingest`, and `read` and `eval` keys
+  cannot carry one.
+- **One matcher.** `internal/auth/allowlist.go` (`ValidatePattern`,
+  `NormalizePatterns`, `MatchAny`) is shared by the CLI, the admin API and the
+  ingest path. Wildcards are whole-segment only, with no regex and no
+  `path.Match` (it treats `/` and `[` specially), so `claude.machine-a*` cannot
+  capture `claude.machine-ab`. A bare `*` is always rejected.
+- **Failure modes.** A malformed stored value reads as an empty list (an
+  `ingest` key is then denied; other scopes are unrestricted, as before). A
+  batch uses the principal resolved at its start, so a concurrent edit applies
+  to the next request.
+- **Audit.** `key.create` carries `{"ingest_allow":[...]}` when a list is given.
+  `PATCH /api/auth/keys/{id}` and `console auth key allow` write `key.allow.set`
+  with `{"from":[...],"to":[...]}`. Patterns are not secret; no token or digest
+  is involved. Refused ingest batches are logged and counted, not audited.
+- **Upgrade.** Every existing key gets `[]`: `eval`, `read`, `write` and `admin`
+  keys behave as before, and an existing `ingest` key is denied every record
+  until an operator sets a list. Postgres has no key store, so nothing changes
+  there. Rollback: an older binary ignores both columns.
 
 ## 6. Rollout
 

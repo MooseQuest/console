@@ -26,9 +26,12 @@ var (
 
 // Audit actions recorded in Event.Action. Event.Target is the key id.
 const (
-	ActionKeyCreate  = "key.create"
-	ActionKeyRevoke  = "key.revoke"
-	ActionAuditPrune = "audit.prune"
+	ActionKeyCreate = "key.create"
+	ActionKeyRevoke = "key.revoke"
+	// ActionKeyAllowSet records a replacement of a key's ingest allow-list; its
+	// Detail is {"from":[...],"to":[...]}.
+	ActionKeyAllowSet = "key.allow.set"
+	ActionAuditPrune  = "audit.prune"
 )
 
 // Key is a managed API key. Only the SHA-256 digest of the token is stored;
@@ -50,6 +53,11 @@ type Key struct {
 	LastUsedAt time.Time
 	// RevokedAt is non-zero once the key has been revoked.
 	RevokedAt time.Time
+	// IngestAllow is the normalized (validated, deduplicated, sorted) list of
+	// key patterns the key may push through POST /api/ingest. Never nil from a
+	// store. Empty means unrestricted for write and admin keys and deny-all
+	// for an ingest key. See MayIngest.
+	IngestAllow []string
 }
 
 // Revoked reports whether the key has been revoked.
@@ -73,6 +81,9 @@ type Event struct {
 	Target string
 	// RequestID optionally correlates the event with the request that caused it.
 	RequestID string
+	// Detail is optional JSON describing the change (for example the old and
+	// new ingest allow-lists). It never contains tokens or digests.
+	Detail string
 }
 
 // AuditFilter selects audit events. Results are newest first.
@@ -100,6 +111,10 @@ type KeyStore interface {
 	// RevokeKey marks the key revoked. It returns ErrNotFound for an unknown id
 	// and ErrAlreadyRevoked if it was already revoked.
 	RevokeKey(ctx context.Context, id string) error
+	// SetIngestAllow replaces the key's ingest allow-list with patterns (already
+	// normalized by the caller) and returns the previous list. It returns
+	// ErrNotFound for an unknown id and ErrAlreadyRevoked for a revoked key.
+	SetIngestAllow(ctx context.Context, id string, patterns []string) (prev []string, err error)
 	// TouchKey records the last-used time of a key.
 	TouchKey(ctx context.Context, id string, at time.Time) error
 
@@ -138,8 +153,14 @@ func (m *MemKeyStore) CreateKey(_ context.Context, k Key) error {
 			return ErrDuplicateKey
 		}
 	}
+	k.IngestAllow = cloneStrings(k.IngestAllow)
 	m.keys[k.ID] = k
 	return nil
+}
+
+// cloneStrings returns a copy of s that is never nil.
+func cloneStrings(s []string) []string {
+	return append([]string{}, s...)
 }
 
 // LookupKey implements KeyStore.
@@ -148,6 +169,7 @@ func (m *MemKeyStore) LookupKey(_ context.Context, d [sha256.Size]byte) (Key, er
 	defer m.mu.Unlock()
 	for _, k := range m.keys {
 		if k.Digest == d {
+			k.IngestAllow = cloneStrings(k.IngestAllow)
 			return k, nil
 		}
 	}
@@ -161,6 +183,7 @@ func (m *MemKeyStore) ListKeys(context.Context) ([]Key, error) {
 	out := make([]Key, 0, len(m.keys))
 	for _, k := range m.keys {
 		k.Digest = [sha256.Size]byte{}
+		k.IngestAllow = cloneStrings(k.IngestAllow)
 		out = append(out, k)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -186,6 +209,23 @@ func (m *MemKeyStore) RevokeKey(_ context.Context, id string) error {
 	k.RevokedAt = time.Now().UTC()
 	m.keys[id] = k
 	return nil
+}
+
+// SetIngestAllow implements KeyStore.
+func (m *MemKeyStore) SetIngestAllow(_ context.Context, id string, patterns []string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.keys[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if k.Revoked() {
+		return nil, ErrAlreadyRevoked
+	}
+	prev := cloneStrings(k.IngestAllow)
+	k.IngestAllow = cloneStrings(patterns)
+	m.keys[id] = k
+	return prev, nil
 }
 
 // TouchKey implements KeyStore.

@@ -49,7 +49,7 @@ func TestStaticBadInputs(t *testing.T) {
 	s := NewStatic(map[Scope][]string{Write: {"secret-token-value"}})
 	for _, h := range []string{"", "Bearer", "Bearer ", "Basic secret-token-value", "secret-token-value", "Bearer nope", "Bearer secret-token-valu"} {
 		p, err := s.Authenticate(req(h))
-		if !errors.Is(err, ErrUnauthenticated) || p != (Principal{}) {
+		if !errors.Is(err, ErrUnauthenticated) || !isZeroPrincipal(p) {
 			t.Errorf("%q: got %+v, %v", h, p, err)
 		}
 		if err != nil && strings.Contains(err.Error(), "nope") {
@@ -155,4 +155,10 @@ func TestNewStaticIngestRank(t *testing.T) {
 	if err != nil || p.Scope != Ingest || !strings.HasPrefix(p.Name, "ingest-2-") {
 		t.Fatalf("ingest token = %+v, %v", p, err)
 	}
+}
+
+// isZeroPrincipal reports whether p is the zero Principal. Principal carries a
+// slice (IngestAllow), so it is no longer comparable with ==.
+func isZeroPrincipal(p Principal) bool {
+	return p.Name == "" && p.Scope == 0 && p.KeyID == "" && len(p.IngestAllow) == 0
 }

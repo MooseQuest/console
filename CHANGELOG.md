@@ -22,6 +22,23 @@ include breaking changes to the API and plugin protocol.
 >   history yet: nothing is pruned there and `GET /api/components/{key}/checks`
 >   answers `501`.
 
+> **Upgrade note: `ingest` keys are denied until they have an allow-list.**
+> The `ingest` scope has not been in a tagged release, so this only affects
+> builds of the Unreleased code. Any `ingest` key created before the allow-list
+> existed has an empty list and is refused every record (`403`) until you run
+> `console auth key allow <id|name> <pattern>` or send
+> `PATCH /api/auth/keys/{id}` with `{"ingest_allow":[...]}`. `eval`, `read`,
+> `write` and `admin` keys are unchanged.
+
+Existing SQLite databases also gain `api_keys.ingest_allow` and
+`audit_events.detail` on first start (additive; Postgres has no key store and
+is unchanged), and an older binary simply ignores them. A stored list that
+cannot be read (a hand edit or a corrupt row) matches nothing, whatever the
+key's scope, and shows in the key listing as `(unreadable stored list)`; set
+it again with `console auth key allow`. A binary from before the `ingest`
+scope (v0.9.0 and earlier) cannot list keys once an `ingest` key exists,
+because it does not know that scope.
+
 Existing SQLite and Postgres databases gain three columns on `checks` (`vals`,
 `unit`, `observed_at`) on first start. No manual step is needed, and an older
 binary (v0.8.1 or v0.9.0) can still read and write an upgraded database; it
@@ -61,9 +78,27 @@ and `observed_at`; one that is not rebuilt silently drops them.
   applies, and records go through the same engine path as the result route, so
   `values`, `unit` and staleness behave the same. `CONSOLE_INGEST_MAX_BATCH`
   sets the batch cap (default 100, clamped to 1..1000). Create a key with
-  `console auth key create collector -scope ingest`. Until the per-key
-  component allow-list ships, an `ingest` key can push to any existing
-  component. New metric `console_ingest_records_total{outcome}`.
+  `console auth key create collector -scope ingest`. New metric
+  `console_ingest_records_total{outcome}`.
+- Per-key ingest allow-lists. A managed key carries a list of component-key
+  patterns that restricts `POST /api/ingest`: `claude.machine-a.*` covers
+  `claude.machine-a.sessions` and `claude.machine-a.heartbeat`. A `*` segment
+  matches one segment, a trailing `*` matches one or more, and a bare `*` is
+  rejected. A record outside the list fails the whole batch with `403`
+  (`records[i]: ...`) before the component lookup, so nothing is stored and the
+  key cannot probe other components. **An `ingest` key with an empty list is
+  denied every record**, so after upgrading, set `-allow` on each `ingest` key
+  (`console auth key allow <id|name> <pattern>`, or
+  `PATCH /api/auth/keys/{id}`). `write` and `admin` keys may carry a list too,
+  which restricts only `POST /api/ingest`; with no list they are unrestricted,
+  as before. Set a list with `ingest_allow` on `POST /api/auth/keys`, the new
+  `PATCH /api/auth/keys/{id}` (replaces the whole list), `console auth key
+  create -allow` or `console auth key allow`. `GET /api/auth/keys` and the
+  dashboard keys page show it (`ingest_allow` is always an array), and changes
+  are audited as `key.create` (with the list) and the new `key.allow.set`
+  (`{"from":[...],"to":[...]}`), shown by the new `detail` field of
+  `GET /api/auth/audit` and `console auth audit list`. See
+  [api](docs/api.md#ingest-allow-lists).
 - Push components report staleness. Set `config.stale_after` (required, a Go
   duration) and optionally `config.stale_state` (`degraded` or `down`, default
   `down`). When no result arrives for longer than `stale_after`, `GET

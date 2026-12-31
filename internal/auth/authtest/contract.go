@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -38,6 +39,8 @@ func RunKeyStoreContract(t *testing.T, newStore func(t *testing.T) auth.KeyStore
 		{"ListKeys", testListKeys},
 		{"Revoke", testRevoke},
 		{"Touch", testTouch},
+		{"IngestAllow", testIngestAllow},
+		{"AuditDetail", testAuditDetail},
 		{"Audit", testAudit},
 		{"Prune", testPrune},
 		{"ConcurrentCreateSameName", testConcurrentCreate},
@@ -358,5 +361,105 @@ func testConcurrentMixed(t *testing.T, ks auth.KeyStore) {
 	all, err := ks.ListAudit(ctx, auth.AuditFilter{})
 	if err != nil || len(all) != workers*per {
 		t.Fatalf("audit count %d (%v), want %d", len(all), err, workers*per)
+	}
+}
+
+func testIngestAllow(t *testing.T, ks auth.KeyStore) {
+	ctx := context.Background()
+	if _, err := ks.SetIngestAllow(ctx, "nope", []string{"a.b"}); !errors.Is(err, auth.ErrNotFound) {
+		t.Fatalf("set on unknown id: %v", err)
+	}
+
+	// A key created without a list reads an empty, non-nil one.
+	if err := ks.CreateKey(ctx, mkKey("k0", "none", "tok0", auth.Write)); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := ks.LookupKey(ctx, digestOf("tok0")); k.IngestAllow == nil || len(k.IngestAllow) != 0 {
+		t.Fatalf("default list = %#v, want empty non-nil", k.IngestAllow)
+	}
+
+	// Round trip, order preserved as given (callers normalize).
+	k1 := mkKey("k1", "collector", "tok1", auth.Ingest)
+	k1.IngestAllow = []string{"claude.machine-a.*", "job.nightly"}
+	if err := ks.CreateKey(ctx, k1); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ks.LookupKey(ctx, digestOf("tok1"))
+	if err != nil || !reflect.DeepEqual(got.IngestAllow, k1.IngestAllow) {
+		t.Fatalf("round trip = %v, %v", got.IngestAllow, err)
+	}
+
+	prev, err := ks.SetIngestAllow(ctx, "k1", []string{"x.y"})
+	if err != nil || !reflect.DeepEqual(prev, k1.IngestAllow) {
+		t.Fatalf("set returned prev %v, %v", prev, err)
+	}
+	if got, _ := ks.LookupKey(ctx, digestOf("tok1")); !reflect.DeepEqual(got.IngestAllow, []string{"x.y"}) {
+		t.Fatalf("after set = %v", got.IngestAllow)
+	}
+	// Clearing returns the previous list and leaves an empty non-nil one.
+	prev, err = ks.SetIngestAllow(ctx, "k1", nil)
+	if err != nil || !reflect.DeepEqual(prev, []string{"x.y"}) {
+		t.Fatalf("clear prev %v, %v", prev, err)
+	}
+	got, _ = ks.LookupKey(ctx, digestOf("tok1"))
+	if got.IngestAllow == nil || len(got.IngestAllow) != 0 {
+		t.Fatalf("cleared list = %#v", got.IngestAllow)
+	}
+	// Setting on an empty list returns an empty, non-nil prev.
+	if prev, err = ks.SetIngestAllow(ctx, "k1", []string{"a.b"}); err != nil || prev == nil || len(prev) != 0 {
+		t.Fatalf("prev of empty = %#v, %v", prev, err)
+	}
+
+	// ListKeys carries the list and still zeroes digests, in the usual order.
+	list, _ := ks.ListKeys(ctx)
+	if len(list) != 2 {
+		t.Fatalf("list = %d keys", len(list))
+	}
+	for _, k := range list {
+		if k.Digest != ([sha256.Size]byte{}) {
+			t.Errorf("ListKeys leaked a digest: %+v", k)
+		}
+		if k.ID == "k1" && !reflect.DeepEqual(k.IngestAllow, []string{"a.b"}) {
+			t.Errorf("listed list = %v", k.IngestAllow)
+		}
+		if k.IngestAllow == nil {
+			t.Errorf("listed key %s has a nil list", k.ID)
+		}
+	}
+
+	// A caller's slice is not aliased by the store.
+	in := []string{"m.n"}
+	if _, err := ks.SetIngestAllow(ctx, "k1", in); err != nil {
+		t.Fatal(err)
+	}
+	in[0] = "changed"
+	if got, _ := ks.LookupKey(ctx, digestOf("tok1")); got.IngestAllow[0] != "m.n" {
+		t.Fatalf("store aliased the caller's slice: %v", got.IngestAllow)
+	}
+
+	// A revoked key cannot be edited, and keeps its list.
+	if err := ks.RevokeKey(ctx, "k1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ks.SetIngestAllow(ctx, "k1", []string{"z.z"}); !errors.Is(err, auth.ErrAlreadyRevoked) {
+		t.Fatalf("set on revoked: %v", err)
+	}
+	if got, _ := ks.LookupKey(ctx, digestOf("tok1")); !reflect.DeepEqual(got.IngestAllow, []string{"m.n"}) {
+		t.Fatalf("revoked key list changed: %v", got.IngestAllow)
+	}
+}
+
+func testAuditDetail(t *testing.T, ks auth.KeyStore) {
+	ctx := context.Background()
+	d := `{"from":[],"to":["a.b"]}`
+	if err := ks.AppendAudit(ctx, auth.Event{ID: "e1", At: t0, Principal: "p", Action: auth.ActionKeyAllowSet, Target: "k", Detail: d}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.AppendAudit(ctx, auth.Event{ID: "e2", At: t0.Add(time.Second), Principal: "p", Action: auth.ActionKeyRevoke, Target: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := ks.ListAudit(ctx, auth.AuditFilter{})
+	if err != nil || len(evs) != 2 || evs[1].Detail != d || evs[0].Detail != "" {
+		t.Fatalf("detail round trip = %+v, %v", evs, err)
 	}
 }

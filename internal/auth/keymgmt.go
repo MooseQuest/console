@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -61,6 +62,9 @@ type NewKey struct {
 	// rejected with ErrScopeCeiling. The zero value skips the check (used by
 	// the CLI and by an open server that has no principal).
 	Ceiling Scope
+	// IngestAllow is the optional ingest allow-list (see NormalizePatterns). It
+	// may be set on ingest, write and admin keys only.
+	IngestAllow []string
 	// Now is the creation time.
 	Now time.Time
 }
@@ -94,6 +98,10 @@ func CreateManagedKey(ctx context.Context, ks KeyStore, n NewKey) (CreatedKey, e
 	case n.Ceiling.Valid() && !n.Ceiling.Allows(n.Scope):
 		return CreatedKey{}, ErrScopeCeiling
 	}
+	allow, err := checkAllowForScope(n.Scope, n.IngestAllow)
+	if err != nil {
+		return CreatedKey{}, err
+	}
 	tok, err := GenerateToken()
 	if err != nil {
 		return CreatedKey{}, err
@@ -106,11 +114,15 @@ func CreateManagedKey(ctx context.Context, ks KeyStore, n NewKey) (CreatedKey, e
 	if err != nil {
 		return CreatedKey{}, err
 	}
-	k := Key{ID: id, Name: name, Digest: sha256.Sum256([]byte(tok)), Scope: n.Scope, CreatedAt: n.Now, ExpiresAt: n.ExpiresAt}
+	k := Key{ID: id, Name: name, Digest: sha256.Sum256([]byte(tok)), Scope: n.Scope, CreatedAt: n.Now, ExpiresAt: n.ExpiresAt, IngestAllow: allow}
 	if err := ks.CreateKey(ctx, k); err != nil {
 		return CreatedKey{}, err
 	}
-	auditErr := ks.AppendAudit(ctx, Event{ID: evID, At: n.Now, Principal: n.Principal, Action: ActionKeyCreate, Target: id, RequestID: n.RequestID})
+	detail := ""
+	if len(allow) > 0 {
+		detail = allowDetail(map[string][]string{"ingest_allow": allow})
+	}
+	auditErr := ks.AppendAudit(ctx, Event{ID: evID, At: n.Now, Principal: n.Principal, Action: ActionKeyCreate, Target: id, RequestID: n.RequestID, Detail: detail})
 	return CreatedKey{Key: k, Token: tok, AuditErr: auditErr}, nil
 }
 
@@ -127,4 +139,85 @@ func RevokeManagedKey(ctx context.Context, ks KeyStore, id, principal, requestID
 		return err, nil
 	}
 	return ks.AppendAudit(ctx, Event{ID: evID, At: now, Principal: principal, Action: ActionKeyRevoke, Target: id, RequestID: requestID}), nil
+}
+
+// checkAllowForScope normalizes an allow-list and rejects a non-empty one on a
+// scope that cannot ingest (read and eval).
+func checkAllowForScope(scope Scope, in []string) ([]string, error) {
+	allow, err := NormalizePatterns(in)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrInvalidKey, err)
+	}
+	if len(allow) > 0 && !scope.Allows(Ingest) {
+		return nil, fmt.Errorf("%w: ingest_allow is only valid for ingest, write and admin keys", ErrInvalidKey)
+	}
+	return allow, nil
+}
+
+// allowDetail renders an audit detail object. The input is plain string
+// lists, so marshaling cannot fail; an empty string is the safe fallback.
+func allowDetail(v map[string][]string) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// AllowSet is the result of SetManagedIngestAllow.
+type AllowSet struct {
+	// Key is the key after the change (Digest zeroed).
+	Key Key
+	// Prev is the list before the change.
+	Prev []string
+	// AuditErr is non-nil when the list was replaced but its audit event could
+	// not be recorded; the change stands.
+	AuditErr error
+}
+
+// SetManagedIngestAllow replaces the ingest allow-list of the key with the
+// given id (a full replace, so a retry is idempotent) and records a
+// key.allow.set audit event with detail {"from":[...],"to":[...]}. err is
+// ErrInvalidKey (bad pattern, or a list on a read or eval key), ErrNotFound,
+// ErrAlreadyRevoked, or a store failure.
+func SetManagedIngestAllow(ctx context.Context, ks KeyStore, id string, patterns []string, principal, requestID string, now time.Time) (AllowSet, error) {
+	to, err := NormalizePatterns(patterns)
+	if err != nil {
+		return AllowSet{}, fmt.Errorf("%w: %s", ErrInvalidKey, err)
+	}
+	keys, err := ks.ListKeys(ctx)
+	if err != nil {
+		return AllowSet{}, err
+	}
+	var key Key
+	found := false
+	for _, k := range keys {
+		if k.ID == id {
+			key, found = k, true
+			break
+		}
+	}
+	switch {
+	case !found:
+		return AllowSet{}, ErrNotFound
+	case key.Revoked():
+		return AllowSet{}, ErrAlreadyRevoked
+	}
+	if _, err := checkAllowForScope(key.Scope, to); err != nil {
+		return AllowSet{}, err
+	}
+	prev, err := ks.SetIngestAllow(ctx, id, to)
+	if err != nil {
+		return AllowSet{}, err
+	}
+	key.IngestAllow = to
+	res := AllowSet{Key: key, Prev: prev}
+	evID, err := NewID()
+	if err != nil {
+		res.AuditErr = err
+		return res, nil
+	}
+	res.AuditErr = ks.AppendAudit(ctx, Event{ID: evID, At: now, Principal: principal, Action: ActionKeyAllowSet,
+		Target: id, RequestID: requestID, Detail: allowDetail(map[string][]string{"from": prev, "to": to})})
+	return res, nil
 }

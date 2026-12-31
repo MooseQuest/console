@@ -88,6 +88,7 @@
         <tr>
           <th scope="col">Name</th>
           <th scope="col">Scope</th>
+          <th scope="col">Ingest allow</th>
           <th scope="col">Created</th>
           <th scope="col">Expires</th>
           <th scope="col">Last used</th>
@@ -100,6 +101,7 @@
         <tr>
           <td>{{.Name}}</td>
           <td><span class="state-label">{{.Scope}}</span></td>
+          <td>{{if .Allow}}{{range .Allow}}<code class="mono">{{.}}</code> {{end}}{{else if .AllowNA}}<span class="muted">-</span>{{else if .AllowNone}}<span class="muted">None: ingest is denied until a list is set (console auth key allow)</span>{{else}}<span class="muted">Unrestricted</span>{{end}}</td>
           <td><time datetime="{{.CreatedISO}}">{{.Created}}</time></td>
           <td>{{if .ExpiresISO}}<time datetime="{{.ExpiresISO}}">{{.Expires}}</time>{{else}}<span class="muted">Never expires</span>{{end}}</td>
           <td>{{if .LastUsedISO}}<time datetime="{{.LastUsedISO}}">{{.LastUsed}}</time>{{else}}<span class="muted">Never</span>{{end}}</td>
@@ -111,7 +113,7 @@
             </form>{{end}}</td>
         </tr>
         {{else}}
-        <tr><td colspan="7" class="muted">No managed keys yet. Create one above.</td></tr>
+        <tr><td colspan="8" class="muted">No managed keys yet. Create one above.</td></tr>
         {{end}}
       </tbody>
     </table>

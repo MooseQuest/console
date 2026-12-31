@@ -72,6 +72,13 @@ type Config struct {
 	// key-management audit events `serve` keeps. 0 keeps them forever. Defaults
 	// to DefaultAuditRetentionDays.
 	AuditRetentionDays int
+	// CheckRetentionDays is CONSOLE_CHECK_RETENTION_DAYS: how many days of
+	// check history `serve` keeps (each component's latest check is always
+	// kept). 0 keeps history forever. Defaults to DefaultCheckRetentionDays.
+	CheckRetentionDays int
+	// CheckMaxRowsPerComponent is CONSOLE_CHECK_MAX_ROWS_PER_COMPONENT: when
+	// above 0, `serve` also trims each component to its newest N checks.
+	CheckMaxRowsPerComponent int
 	// StaleSweepInterval is CONSOLE_STALE_SWEEP_INTERVAL: how often `serve`
 	// checks push components for staleness and notifies. It is also the startup
 	// grace period. 0 turns the sweeper off (run it on exactly one replica).
@@ -82,10 +89,11 @@ type Config struct {
 	// to 1..1000. Read it through EffectiveIngestMaxBatch.
 	IngestMaxBatch int
 
-	staleSweepErr error // CONSOLE_STALE_SWEEP_INTERVAL error from FromEnv, reported by Validate
-	ingestErr     error // CONSOLE_INGEST_MAX_BATCH error from FromEnv, reported by Validate
-	authErr       error // token-source error from FromEnv, reported by Validate
-	retentionErr  error // CONSOLE_AUDIT_RETENTION_DAYS error from FromEnv, reported by Validate
+	staleSweepErr     error // CONSOLE_STALE_SWEEP_INTERVAL error from FromEnv, reported by Validate
+	ingestErr         error // CONSOLE_INGEST_MAX_BATCH error from FromEnv, reported by Validate
+	authErr           error // token-source error from FromEnv, reported by Validate
+	checkRetentionErr error // CONSOLE_CHECK_* retention error from FromEnv, reported by Validate
+	retentionErr      error // CONSOLE_AUDIT_RETENTION_DAYS error from FromEnv, reported by Validate
 }
 
 // Log formats accepted by Config.LogFormat.
@@ -104,6 +112,9 @@ func (c Config) Validate() error {
 	}
 	if c.ingestErr != nil {
 		return c.ingestErr
+	}
+	if err := c.validateCheckRetention(); err != nil {
+		return err
 	}
 	if c.AuditRetentionDays < 0 || c.AuditRetentionDays > MaxAuditRetentionDays {
 		return fmt.Errorf("invalid audit retention %d days: must be between 0 and %d", c.AuditRetentionDays, MaxAuditRetentionDays)
@@ -132,6 +143,7 @@ func Default() Config {
 
 		AuditRetentionDays: DefaultAuditRetentionDays,
 		IngestMaxBatch:     DefaultIngestMaxBatch,
+		CheckRetentionDays: DefaultCheckRetentionDays,
 		StaleSweepInterval: DefaultStaleSweepInterval,
 	}
 }
@@ -156,6 +168,10 @@ func Default() Config {
 //	                       allowed through the cross-origin check behind a Host-rewriting proxy
 //	CONSOLE_AUDIT_RETENTION_DAYS  days of key audit events to keep: unset = 90,
 //	                       0 = forever; negative or non-numeric fails Validate
+//	CONSOLE_CHECK_RETENTION_DAYS  days of check history to keep: unset = 30,
+//	                       0 = forever (no pruning); each component's latest check is always kept
+//	CONSOLE_CHECK_MAX_ROWS_PER_COMPONENT  optional cap of newest checks kept per
+//	                       component: unset or 0 = no cap
 //	CONSOLE_INGEST_MAX_BATCH  most records per POST /api/ingest: unset = 100,
 //	                       clamped to 1..1000; non-numeric fails Validate
 //	CONSOLE_STALE_SWEEP_INTERVAL  how often serve checks push components for
@@ -186,6 +202,7 @@ func FromEnv() Config {
 	c.loadAuth()
 	c.loadRetention()
 	c.loadIngest()
+	c.loadCheckRetention()
 	c.loadStaleSweep()
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_METRICS"))) {
 	case "off", "false", "0", "no":

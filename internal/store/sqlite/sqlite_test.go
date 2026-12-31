@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/moosequest/console/internal/core"
+	"github.com/moosequest/console/internal/store/historytest"
 )
 
 var memCounter int64
@@ -541,6 +542,16 @@ func TestMigrateLegacyChecksTable(t *testing.T) {
 		s.Close()
 	}
 
+	// All three added columns exist and the (component, checked_at, id) index
+	// survived.
+	raw, err = sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertChecksColumns(t, raw, "vals", "unit", "observed_at")
+	assertHistoryIndex(t, raw)
+	raw.Close()
+
 	// An older binary names its columns and omits the new ones: its insert and
 	// select must still work on the upgraded database.
 	raw, err = sql.Open("sqlite", dsn)
@@ -562,7 +573,174 @@ func TestMigrateLegacyChecksTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if c, err := s.LatestCheck(ctx, "old"); err != nil || c.Message != "old binary" || c.Values != nil || c.Unit != "" {
+	if c, err := s.LatestCheck(ctx, "old"); err != nil || c.Message != "old binary" || c.Values != nil || c.Unit != "" || c.ObservedAt != nil {
 		t.Fatalf("row written by older binary: %+v (err %v)", c, err)
+	}
+}
+
+// post146ChecksSchema is the checks table as the #146 release created it: with
+// vals and unit, before observed_at.
+const post146ChecksSchema = `
+CREATE TABLE components (
+	key         TEXT PRIMARY KEY,
+	name        TEXT NOT NULL DEFAULT '',
+	description TEXT NOT NULL DEFAULT '',
+	provider    TEXT NOT NULL DEFAULT '',
+	config      TEXT NOT NULL DEFAULT '{}',
+	grp         TEXT NOT NULL DEFAULT '',
+	labels      TEXT NOT NULL DEFAULT '{}',
+	created_at  TEXT NOT NULL,
+	updated_at  TEXT NOT NULL
+);
+CREATE TABLE checks (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	component  TEXT NOT NULL,
+	state      INTEGER NOT NULL,
+	message    TEXT NOT NULL DEFAULT '',
+	latency    INTEGER NOT NULL DEFAULT 0,
+	checked_at TEXT NOT NULL,
+	vals       TEXT,
+	unit       TEXT NOT NULL DEFAULT '',
+	FOREIGN KEY (component) REFERENCES components(key) ON DELETE CASCADE
+);
+CREATE INDEX idx_checks_component_checked_at ON checks (component, checked_at DESC, id DESC);
+INSERT INTO components (key, created_at, updated_at) VALUES ('old', '2026-01-02T03:04:05Z', '2026-01-02T03:04:05Z');
+INSERT INTO checks (component, state, message, latency, checked_at, vals, unit) VALUES ('old', 2, 'post146', 3, '2026-01-02T03:04:05Z', '{"depth":4}', 'jobs');`
+
+func TestMigrateChecksFromPost146(t *testing.T) {
+	ctx := context.Background()
+	dsn := filepath.Join(t.TempDir(), "post146.db")
+	raw, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, post146ChecksSchema); err != nil {
+		t.Fatalf("seed post-#146 db: %v", err)
+	}
+	raw.Close()
+
+	obs := time.Date(2026, 6, 1, 11, 59, 0, 0, time.UTC)
+	// Open twice: the migration must be idempotent.
+	for i := 0; i < 2; i++ {
+		s, err := Open(ctx, dsn)
+		if err != nil {
+			t.Fatalf("Open #%d: %v", i, err)
+		}
+		hist, err := s.ListChecks(ctx, "old", time.Time{}, 10)
+		if err != nil {
+			t.Fatalf("ListChecks #%d: %v", i, err)
+		}
+		old := hist[len(hist)-1]
+		if old.Message != "post146" || old.Values["depth"] != 4 || old.Unit != "jobs" || old.ObservedAt != nil {
+			t.Fatalf("post-#146 row changed on open #%d: %+v", i, old)
+		}
+		want := core.Check{Component: "old", State: core.StateOperational,
+			CheckedAt: time.Date(2026, 6, 1, 12, i, 0, 0, time.UTC), ObservedAt: &obs}
+		if err := s.RecordCheck(ctx, want); err != nil {
+			t.Fatalf("RecordCheck #%d: %v", i, err)
+		}
+		got, err := s.LatestCheck(ctx, "old")
+		if err != nil || got.ObservedAt == nil || !got.ObservedAt.Equal(obs) {
+			t.Fatalf("new row #%d: %+v (err %v)", i, got, err)
+		}
+		s.Close()
+	}
+
+	raw, err = sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	assertChecksColumns(t, raw, "vals", "unit", "observed_at")
+	assertHistoryIndex(t, raw)
+	// A post-#146 binary names vals and unit but not observed_at.
+	if _, err := raw.ExecContext(ctx,
+		`INSERT INTO checks (component, state, message, latency, checked_at, vals, unit) VALUES ('old', 1, 'post146 binary', 0, '2026-07-01T00:00:00Z', '{"a":1}', 'ms')`); err != nil {
+		t.Fatalf("post-#146 insert: %v", err)
+	}
+	var msg, unit string
+	if err := raw.QueryRowContext(ctx,
+		`SELECT message, unit FROM checks WHERE component = 'old' ORDER BY checked_at DESC, id DESC LIMIT 1`).Scan(&msg, &unit); err != nil || msg != "post146 binary" || unit != "ms" {
+		t.Fatalf("post-#146 select: %q %q, %v", msg, unit, err)
+	}
+	s, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if c, err := s.LatestCheck(ctx, "old"); err != nil || c.Message != "post146 binary" || c.ObservedAt != nil {
+		t.Fatalf("row written by post-#146 binary: %+v (err %v)", c, err)
+	}
+	// Rows written without observed_at are NULL (not '' or a zero time).
+	var nulls int
+	if err := raw.QueryRowContext(ctx, `SELECT COUNT(*) FROM checks WHERE observed_at IS NULL`).Scan(&nulls); err != nil || nulls != 2 {
+		t.Errorf("rows with NULL observed_at = %d (err %v), want 2", nulls, err)
+	}
+}
+
+func assertChecksColumns(t *testing.T, db *sql.DB, want ...string) {
+	t.Helper()
+	for _, col := range want {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('checks') WHERE name = ?`, col).Scan(&n); err != nil || n != 1 {
+			t.Errorf("checks.%s present = %d (err %v), want 1", col, n, err)
+		}
+	}
+}
+
+// assertHistoryIndex checks the (component, checked_at DESC, id DESC) index
+// that serves history and pruning exists.
+func assertHistoryIndex(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_index_list('checks') WHERE name = 'idx_checks_component_checked_at'`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("history index present = %d (err %v), want 1", n, err)
+	}
+	var cols []string
+	rows, err := db.Query(`SELECT name FROM pragma_index_info('idx_checks_component_checked_at') ORDER BY seqno`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		cols = append(cols, c)
+	}
+	if !reflect.DeepEqual(cols, []string{"component", "checked_at", "id"}) {
+		t.Errorf("history index columns = %v", cols)
+	}
+}
+
+// TestCheckHistory runs the shared history, observed_at and prune contract.
+func TestCheckHistory(t *testing.T) {
+	historytest.Run(t, func(t *testing.T) (historytest.Backend, context.Context) {
+		return newStore(t), context.Background()
+	})
+}
+
+func TestChecksObservedAtNullWhenUnset(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if err := s.CreateComponent(ctx, core.Component{Key: "api"}); err != nil {
+		t.Fatal(err)
+	}
+	obs := time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC)
+	for _, c := range []core.Check{
+		{Component: "api", CheckedAt: obs},
+		{Component: "api", CheckedAt: obs.Add(time.Minute), ObservedAt: &obs},
+	} {
+		if err := s.RecordCheck(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var nulls, set int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM checks WHERE observed_at IS NULL`).Scan(&nulls); err != nil || nulls != 1 {
+		t.Errorf("NULL observed_at rows = %d (err %v), want 1", nulls, err)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM checks WHERE observed_at = '2026-06-01T11:00:00Z'`).Scan(&set); err != nil || set != 1 {
+		t.Errorf("stored observed_at rows = %d (err %v), want 1 in the checked_at format", set, err)
 	}
 }

@@ -39,15 +39,16 @@ var routeScopes = map[string]scopeRule{
 	"POST /api/flags/{key}/evaluate": need(auth.Eval),
 
 	// read.
-	"GET /api/health":           need(auth.Read),
-	"GET /api/flags":            need(auth.Read),
-	"GET /api/flags/{key}":      need(auth.Read),
-	"GET /api/components":       need(auth.Read),
-	"GET /api/components/{key}": need(auth.Read),
-	"GET /{$}":                  need(auth.Read),
-	"GET /flags":                need(auth.Read),
-	"GET /status":               need(auth.Read),
-	"GET /metrics":              need(auth.Read),
+	"GET /api/health":                  need(auth.Read),
+	"GET /api/flags":                   need(auth.Read),
+	"GET /api/flags/{key}":             need(auth.Read),
+	"GET /api/components":              need(auth.Read),
+	"GET /api/components/{key}":        need(auth.Read),
+	"GET /api/components/{key}/checks": need(auth.Read),
+	"GET /{$}":                         need(auth.Read),
+	"GET /flags":                       need(auth.Read),
+	"GET /status":                      need(auth.Read),
+	"GET /metrics":                     need(auth.Read),
 
 	// ingest: the only route an ingest-scope key reaches. write and admin keys
 	// satisfy it too (see auth.Scope.Allows).

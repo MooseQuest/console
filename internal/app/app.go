@@ -42,6 +42,10 @@ type App struct {
 	// Keys is the managed-key and audit store. Nil when the backend does not
 	// implement auth.KeyStore (e.g. a plugin store).
 	Keys auth.KeyStore
+	// History is the check history and pruning seam. Nil when the backend does
+	// not implement store.CheckHistory (e.g. a plugin store); the history route
+	// then answers 501 and the pruner does not run.
+	History store.CheckHistory
 
 	// closers tears down loaded plugin subprocesses (notifiers) on Close.
 	closers []func() error
@@ -97,6 +101,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Option) (*App, error) {
 	// Detect the optional key store on the concrete backend: obs.WrapStore
 	// only forwards store.Store and would hide it.
 	keyStore, _ := st.(auth.KeyStore)
+	history, _ := st.(store.CheckHistory)
 
 	rec := o.recorder(cfg)
 	st = obs.WrapStore(st, rec)
@@ -109,6 +114,8 @@ func New(ctx context.Context, cfg config.Config, opts ...Option) (*App, error) {
 		Status: status.New(st, st, obs.WrapProvider(&status.HTTPProvider{}, rec)),
 		Notify: notify.NewDispatcher(),
 		Keys:   keyStore,
+
+		History: history,
 	}
 
 	if cfg.AuthEnabled() {

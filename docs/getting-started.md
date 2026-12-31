@@ -56,6 +56,8 @@ them. Sensible defaults mean you usually need none of these to start.
 | `CONSOLE_ADDR` | `127.0.0.1:8080` | HTTP listen address (loopback) |
 | `CONSOLE_DB` | `console.db` | SQLite path / DSN (`""` for in-memory) |
 | `CONSOLE_AUDIT_RETENTION_DAYS` | `90` | Days of API-key audit events `serve` keeps; `0` = forever; negative or non-numeric stops startup |
+| `CONSOLE_CHECK_RETENTION_DAYS` | `30` | Days of check history `serve` keeps (a component's latest check is always kept); `0` = forever; negative or non-numeric stops startup. Existing installs start deleting older checks after upgrade; see [status](status.md#check-history-and-retention) |
+| `CONSOLE_CHECK_MAX_ROWS_PER_COMPONENT` | `0` | Also keep only the newest N checks per component; `0` = no cap |
 | `CONSOLE_INGEST_MAX_BATCH` | `100` | Most records per `POST /api/ingest`; clamped to 1..1000; non-numeric stops startup |
 | `CONSOLE_STALE_SWEEP_INTERVAL` | `30s` | How often `serve` checks push components for staleness and notifies; `0` turns it off (run it on one replica only); otherwise `1s` to `24h`, anything else stops startup. See [status](status.md#stale-notifications) |
 | `CONSOLE_LLM_PLUGIN` | — | Path to an LLM plugin binary for AI-Assisted onboarding; unset = AI mode off |

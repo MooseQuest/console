@@ -6,6 +6,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/moosequest/console/internal/core"
 )
@@ -48,4 +49,53 @@ type CheckStore interface {
 	RecordCheck(ctx context.Context, c core.Check) error
 	LatestCheck(ctx context.Context, component string) (core.Check, error)
 	LatestChecks(ctx context.Context) ([]core.Check, error)
+}
+
+// Defaults for CheckHistory.PruneChecks batching.
+const (
+	// DefaultPruneBatch is the number of rows one DELETE removes.
+	DefaultPruneBatch = 1000
+	// DefaultPrunePause is the pause between DELETE batches, so a large
+	// first prune never holds the database busy.
+	DefaultPrunePause = 100 * time.Millisecond
+)
+
+// PruneOptions selects which check rows PruneChecks removes. A row is removed
+// when it matches either rule, except that each component's latest check is
+// never removed: staleness is computed from it. With neither rule set nothing
+// is removed.
+type PruneOptions struct {
+	// Before removes rows whose checked_at (the server clock) is earlier.
+	// Zero disables the age rule.
+	Before time.Time
+	// MaxPerComponent removes rows beyond the newest N per component. Zero
+	// disables the count rule.
+	MaxPerComponent int
+	// DryRun counts the rows that would be removed and deletes nothing.
+	DryRun bool
+	// BatchSize is rows per DELETE; zero means DefaultPruneBatch.
+	BatchSize int
+	// Pause is the wait between batches; zero means DefaultPrunePause and a
+	// negative value means no pause.
+	Pause time.Duration
+}
+
+// PruneResult reports counts only, never row content.
+type PruneResult struct {
+	// Rows is how many rows were deleted, or in a dry run would be.
+	Rows int64
+	// Batches is how many DELETE batches ran (0 in a dry run).
+	Batches int
+}
+
+// CheckHistory is the optional history seam. It is not part of Store, so
+// plugin stores (which have no history RPCs) simply do not implement it and
+// callers reach it by type assertion, like the Postgres-only key store.
+type CheckHistory interface {
+	// ListChecks returns a component's checks newest first (checked_at DESC,
+	// then id DESC). A zero since means no lower bound (otherwise checked_at
+	// is compared inclusively); limit is applied as given, so callers clamp.
+	ListChecks(ctx context.Context, component string, since time.Time, limit int) ([]core.Check, error)
+	// PruneChecks deletes old check rows per opts, in batches.
+	PruneChecks(ctx context.Context, opts PruneOptions) (PruneResult, error)
 }

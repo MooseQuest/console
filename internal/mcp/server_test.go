@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/moosequest/console/internal/app"
@@ -197,5 +198,17 @@ func TestOnboardPrompt(t *testing.T) {
 	tc, ok := res.Messages[0].Content.(*sdk.TextContent)
 	if !ok || tc.Text == "" {
 		t.Fatal("onboard prompt message has no text content")
+	}
+}
+
+func TestViewCheckObservedAt(t *testing.T) {
+	at := time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC)
+	b, err := json.Marshal(viewCheck(core.Check{Component: "api", ObservedAt: &at}))
+	if err != nil || !strings.Contains(string(b), `"observed_at":"2026-06-01T11:00:00Z"`) {
+		t.Fatalf("view = %s (err %v)", b, err)
+	}
+	b, _ = json.Marshal(viewCheck(core.Check{Component: "api"}))
+	if strings.Contains(string(b), "observed_at") {
+		t.Fatalf("view without observed_at = %s", b)
 	}
 }

@@ -77,6 +77,27 @@ func TestEvaluateStale(t *testing.T) {
 			t.Fatalf("CheckedAt moved: %v", got.CheckedAt)
 		}
 	})
+	// Staleness is keyed on CheckedAt (the server clock). A collector's
+	// observed_at, skewed either way, neither keeps a component fresh nor makes
+	// it stale, and it passes through untouched.
+	t.Run("skewed old observed_at with a fresh checked_at is not stale", func(t *testing.T) {
+		c := checkAt(time.Minute, StateOperational)
+		old := now.Add(-48 * time.Hour)
+		c.ObservedAt = &old
+		got := EvaluateStale(comp, c, now)
+		if got.Stale || got.State != StateOperational || got.ObservedAt == nil || !got.ObservedAt.Equal(old) {
+			t.Fatalf("got %+v", got)
+		}
+	})
+	t.Run("future observed_at with an old checked_at is stale", func(t *testing.T) {
+		c := checkAt(2*time.Hour, StateOperational)
+		future := now.Add(4 * time.Minute)
+		c.ObservedAt = &future
+		got := EvaluateStale(comp, c, now)
+		if !got.Stale || got.State != StateDown || got.ObservedAt == nil || !got.ObservedAt.Equal(future) {
+			t.Fatalf("got %+v", got)
+		}
+	})
 	t.Run("degraded stale state", func(t *testing.T) {
 		c := comp
 		c.Config = map[string]string{"stale_after": "1h", "stale_state": "degraded"}

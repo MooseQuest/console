@@ -71,6 +71,9 @@ type checkView struct {
 	CheckedAt time.Time          `json:"checked_at"`
 	Values    map[string]float64 `json:"values,omitempty"`
 	Unit      string             `json:"unit,omitempty"`
+	// ObservedAt is the collector-supplied observation time, when one was
+	// ingested. CheckedAt remains the server clock.
+	ObservedAt *time.Time `json:"observed_at,omitempty"`
 	// Stale and LastState pass through core.Check's computed staleness.
 	Stale     bool    `json:"stale"`
 	LastState *string `json:"last_state,omitempty"`
@@ -83,15 +86,16 @@ func viewCheck(c core.Check) checkView {
 		last = &l
 	}
 	return checkView{
-		Stale:     c.Stale,
-		LastState: last,
-		Component: c.Component,
-		State:     c.State.String(),
-		Message:   c.Message,
-		LatencyMS: c.Latency.Milliseconds(),
-		CheckedAt: c.CheckedAt,
-		Values:    c.Values,
-		Unit:      c.Unit,
+		Stale:      c.Stale,
+		LastState:  last,
+		Component:  c.Component,
+		State:      c.State.String(),
+		Message:    c.Message,
+		LatencyMS:  c.Latency.Milliseconds(),
+		CheckedAt:  c.CheckedAt,
+		Values:     c.Values,
+		Unit:       c.Unit,
+		ObservedAt: c.ObservedAt,
 	}
 }
 

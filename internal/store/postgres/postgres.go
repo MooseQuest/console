@@ -394,6 +394,10 @@ func unmarshalConfig(b []byte) (map[string]string, error) {
 
 // --- CheckStore ------------------------------------------------------------
 
+// checkColumns is the one select list scanCheck reads, so a later column is a
+// one-place change.
+const checkColumns = `component, state, message, latency, checked_at, vals, unit, observed_at`
+
 // RecordCheck appends a health-check observation.
 func (s *Store) RecordCheck(ctx context.Context, c core.Check) error {
 	c.CheckedAt = now(c.CheckedAt)
@@ -401,10 +405,14 @@ func (s *Store) RecordCheck(ctx context.Context, c core.Check) error {
 	if err != nil {
 		return fmt.Errorf("record check: %w", err)
 	}
+	var observed any // NULL unless the collector supplied a time
+	if c.ObservedAt != nil {
+		observed = c.ObservedAt.UTC()
+	}
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO checks (component, state, message, latency, checked_at, vals, unit)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		c.Component, int(c.State), c.Message, int64(c.Latency), c.CheckedAt, vals, c.Unit)
+		`INSERT INTO checks (component, state, message, latency, checked_at, vals, unit, observed_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		c.Component, int(c.State), c.Message, int64(c.Latency), c.CheckedAt, vals, c.Unit, observed)
 	if err != nil {
 		return fmt.Errorf("record check: %w", err)
 	}
@@ -415,7 +423,7 @@ func (s *Store) RecordCheck(ctx context.Context, c core.Check) error {
 // core.ErrNotFound if it has none.
 func (s *Store) LatestCheck(ctx context.Context, component string) (core.Check, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT component, state, message, latency, checked_at, vals, unit
+		`SELECT `+checkColumns+`
 		 FROM checks WHERE component = $1
 		 ORDER BY checked_at DESC, id DESC LIMIT 1`, component)
 	c, err := scanCheck(row)
@@ -432,7 +440,7 @@ func (s *Store) LatestCheck(ctx context.Context, component string) (core.Check, 
 // component, ordered by component key.
 func (s *Store) LatestChecks(ctx context.Context) ([]core.Check, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT ON (component) component, state, message, latency, checked_at, vals, unit
+		`SELECT DISTINCT ON (component) `+checkColumns+`
 		 FROM checks
 		 ORDER BY component, checked_at DESC, id DESC`)
 	if err != nil {
@@ -457,8 +465,9 @@ func scanCheck(sc scanner) (core.Check, error) {
 		state   int
 		latency int64
 		vals    []byte
+		obs     sql.NullTime
 	)
-	if err := sc.Scan(&c.Component, &state, &c.Message, &latency, &c.CheckedAt, &vals, &c.Unit); err != nil {
+	if err := sc.Scan(&c.Component, &state, &c.Message, &latency, &c.CheckedAt, &vals, &c.Unit, &obs); err != nil {
 		return core.Check{}, err
 	}
 	var err error
@@ -468,6 +477,10 @@ func scanCheck(sc scanner) (core.Check, error) {
 	c.State = core.HealthState(state)
 	c.Latency = time.Duration(latency)
 	c.CheckedAt = c.CheckedAt.UTC()
+	if obs.Valid {
+		t := obs.Time.UTC()
+		c.ObservedAt = &t
+	}
 	return c, nil
 }
 

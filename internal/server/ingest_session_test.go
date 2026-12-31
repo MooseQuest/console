@@ -42,6 +42,9 @@ type flakySessions struct {
 	mu       sync.Mutex
 	calls    int
 	failNext int
+	// failList, when set, fails every ListSessions with an error that carries
+	// session values, like a database error can.
+	failList bool
 }
 
 func (f *flakySessions) UpsertSession(ctx context.Context, s core.AgentSession) (bool, error) {
@@ -56,6 +59,16 @@ func (f *flakySessions) UpsertSession(ctx context.Context, s core.AgentSession) 
 		return false, fmt.Errorf("duplicate key value violates constraint: (%s, %s, %s)", s.SessionID, s.Name, s.Repo)
 	}
 	return f.Store.UpsertSession(ctx, s)
+}
+
+func (f *flakySessions) ListSessions(ctx context.Context, fl core.SessionFilter) ([]core.AgentSession, error) {
+	f.mu.Lock()
+	fail := f.failList
+	f.mu.Unlock()
+	if fail {
+		return nil, fmt.Errorf("query failed for machine %s: %s %s", fl.Machine, sntlSID, sntlName)
+	}
+	return f.Store.ListSessions(ctx, fl)
 }
 
 func (f *flakySessions) upserts() int {
@@ -88,6 +101,7 @@ func newSessEnv(t *testing.T, withSessions bool, authz func(context.Context, aut
 	}
 	if withSessions {
 		a.Sessions = e.st
+		a.Status.SetSessions(e.st)
 	}
 	t.Cleanup(func() { _ = a.Close() })
 	e.app = a
@@ -143,7 +157,7 @@ func (e *sessEnv) mint(t *testing.T, name, scope string, allow []string) string 
 
 func (e *sessEnv) sessions(t *testing.T) []core.AgentSession {
 	t.Helper()
-	got, err := e.st.ListSessions(context.Background(), core.SessionFilter{Limit: 1000})
+	got, err := e.st.Store.ListSessions(context.Background(), core.SessionFilter{Limit: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -98,6 +98,10 @@ type Config struct {
 	// "off"); otherwise 10 to 240. Defaults to DefaultStatusSparklinePoints. A
 	// Config built by hand has 0, so sparklines are off unless it is set.
 	StatusSparklinePoints int
+	// AttentionNotify is CONSOLE_ATTENTION_NOTIFY: when true, the derived
+	// per-machine attention components notify like any other component. Off by
+	// default: derived checks emit nothing and the stale sweeper skips them.
+	AttentionNotify bool
 
 	sparklineErr      error // CONSOLE_STATUS_SPARKLINE_POINTS error from FromEnv, reported by Validate
 	statusRefreshErr  error // CONSOLE_STATUS_REFRESH error from FromEnv, reported by Validate
@@ -201,6 +205,8 @@ func Default() Config {
 //	                       30s, 0 or off = no auto-refresh, else 5s to 1h
 //	CONSOLE_STATUS_SPARKLINE_POINTS  checks plotted per Status page sparkline:
 //	                       unset = 60, 0 or off = no sparklines, else 10 to 240
+//	CONSOLE_ATTENTION_NOTIFY  "true" lets the derived claude.<machine>.attention
+//	                       components notify and be swept for staleness: default off
 //	CONSOLE_{ADMIN,WRITE,READ,EVAL}_TOKENS  comma-separated API tokens per scope
 //	CONSOLE_{...}_TOKENS_FILE  same, one token per line (blank lines and # comments
 //	                       ignored); setting both NAME and NAME_FILE is an error
@@ -231,6 +237,7 @@ func FromEnv() Config {
 	c.loadStaleSweep()
 	c.loadStatusRefresh()
 	c.loadStatusSparklinePoints()
+	c.loadAttention()
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_METRICS"))) {
 	case "off", "false", "0", "no":
 		c.Metrics = false

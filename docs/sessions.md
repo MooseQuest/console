@@ -81,6 +81,13 @@ they cannot disagree.
   or echoed in an error. `name`, `repo` and `worktree` are text a machine
   reported and are marked as untrusted in the tool output.
 
+## Attention rollup
+
+Each machine that reports also gets a derived status component,
+`claude.<machine>.attention`, that is `degraded` while a session needs you or
+has failed in the last 15 minutes. See [status](status.md#attention-rollup-per-machine).
+It needs `App.Sessions`, so a store plugin has none.
+
 ## Retention and growth
 
 There is no retention yet. The table grows by one row of roughly 300 bytes per

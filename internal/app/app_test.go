@@ -9,6 +9,7 @@ import (
 	"github.com/moosequest/console/internal/config"
 	"github.com/moosequest/console/internal/core"
 	"github.com/moosequest/console/internal/obs"
+	"github.com/moosequest/console/internal/status"
 	"github.com/moosequest/console/internal/store"
 	"github.com/moosequest/console/internal/store/sqlite"
 )
@@ -133,4 +134,26 @@ func TestSessionStoreOf(t *testing.T) {
 	// but it is only reachable through console-plugin-postgres, whose
 	// host-side client is the plugin-style store above. This package must not
 	// import the Postgres store, or contrib/otel's go.sum would need pgx.
+}
+
+func TestNewWiresAttention(t *testing.T) {
+	for _, notify := range []bool{false, true} {
+		cfg := config.Default()
+		cfg.DB = ":memory:"
+		cfg.AttentionNotify = notify
+		a, err := New(context.Background(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Sessions == nil || !a.Status.HasSessions() {
+			t.Error("SQLite store: the attention rollup should be on")
+		}
+		_ = a.Close()
+	}
+	// A store without session support leaves the rollup off.
+	e := status.New(pluginLike{}, pluginLike{})
+	e.SetSessions(sessionStoreOf(pluginLike{}))
+	if e.HasSessions() {
+		t.Error("plugin-style store: the attention rollup should be off")
+	}
 }

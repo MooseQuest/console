@@ -31,6 +31,9 @@ type Engine struct {
 	seqMu sync.Mutex
 	seqs  map[string]uint64
 
+	// att is the attention rollup state (see attention.go).
+	att attentionState
+
 	// now is the server clock used to evaluate staleness; tests override it.
 	now func() time.Time
 }

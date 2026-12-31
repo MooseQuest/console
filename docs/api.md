@@ -688,6 +688,11 @@ that a no-op for stale data. A `seq` far ahead of the
 real sequence makes later records of that one session come back `duplicate`
 until Console restarts.
 
+A `result` record keyed `claude.<machine>.attention` is rejected with `400`
+(`key is reserved for a derived component`) and the whole batch stores nothing:
+only Console writes that component, after the batch is stored (see
+[status](status.md#attention-rollup-per-machine)).
+
 Neither the response, the logs nor the metrics carry a `name`, `repo`,
 `worktree`, `session_id` or any other field value: an error names a field and
 the record's index only, and a store failure is logged with the record index and

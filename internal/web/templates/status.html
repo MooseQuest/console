@@ -70,7 +70,7 @@
      /status/{key}/check and swaps the enclosing section. The data is a
      componentView (see ui.go). */}}
 {{define "component-row"}}
-<tr id="component-{{.Key}}">
+<tr id="component-{{.DOMID}}">
   <td>
     <div class="mono">{{.Key}}</div>
     {{if .Name}}<div class="muted">{{.Name}}</div>{{end}}
@@ -85,7 +85,7 @@
   <td>{{if .HasCheck}}<time datetime="{{.CheckedAtISO}}" title="{{.CheckedAtISO}}">{{.CheckedAtText}}</time>{{else}}<span class="muted">never</span>{{end}}
     {{if .AgeShort}}<div><span class="age-badge" title="{{if .AgeSinceAdded}}Added{{else}}Last result{{end}} {{.AgeRefISO}}"><span aria-hidden="true">stale · <time datetime="{{.AgeISO}}">{{.AgeShort}}</time> {{if .AgeSinceAdded}}since added{{else}}ago{{end}}</span><span class="sr-only">{{if .AgeSinceAdded}}no result since added, {{.AgeSpoken}} ago{{else}}last result {{.AgeSpoken}} ago{{end}}</span></span></div>{{end}}</td>
   <td class="right">
-    {{if not .Push}}<button class="btn" id="check-{{.Key}}"
+    {{if not .Push}}<button class="btn" id="check-{{.DOMID}}"
             hx-post="/status/{{.Key}}/check"
             hx-target="closest section.group"
             hx-swap="outerHTML"

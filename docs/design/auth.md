@@ -86,8 +86,19 @@ for the API (sends a reusable secret in a form clients cannot scope).
 | `read` | All reads, dashboard view, metrics | `GET /api/*`, `GET /`, `/flags`, `/status`, `/metrics` |
 | `write` | Mutations and check triggers | `POST/PUT/DELETE /api/*`, `POST /flags/{key}/toggle`, `POST /status/{key}/check` |
 | `admin` | Key management, future settings | `/api/auth/*` (implemented, see 4.8) |
+| `ingest` | Push results in batches, nothing else | `POST /api/ingest` |
 
-Scopes are hierarchical (`admin` implies all). `POST .../check` is `write`
+`eval`, `read`, `write` and `admin` are hierarchical (`admin` implies all of
+them). `ingest` is deliberately outside that ladder: an `ingest` key satisfies
+only `POST /api/ingest` and is refused everywhere else, and `POST /api/ingest`
+is satisfied by `ingest`, `write` and `admin` (they can already push results),
+never by `eval` or `read`. The rule lives in `auth.Scope.Allows`. A creator can
+mint a scope only if its own scope allows it. The key routes themselves need
+`admin`, so in practice only an `admin` key mints keys, `ingest` included, and
+an `ingest` key mints nothing. An `ingest` token cannot
+sign in to the dashboard. There is no environment variable for `ingest` tokens;
+they are managed keys only, so a later per-key allow-list can attach to a key
+id. `POST .../check` is `write`
 because it triggers outbound requests and persists results. The route-to-scope
 map is a single table in `internal/server` keyed by mux pattern, with a test
 asserting that every registered route has an entry (a new route without a scope
@@ -333,7 +344,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   digest BLOB NOT NULL UNIQUE,   -- sha256 of the token
-  scope TEXT NOT NULL,           -- eval|read|write|admin
+  scope TEXT NOT NULL,           -- eval|read|write|admin|ingest
   created_at TIMESTAMP NOT NULL,
   expires_at TIMESTAMP,
   last_used_at TIMESTAMP,

@@ -23,16 +23,21 @@ import (
 // ErrUnauthenticated is returned when a request carries no valid credential.
 var ErrUnauthenticated = errors.New("auth: unauthenticated")
 
-// Scope is a hierarchical permission level: Eval < Read < Write < Admin.
+// Scope is a permission level. Eval < Read < Write < Admin form a ladder in
+// which each scope implies the ones below it. Ingest sits outside that ladder:
+// see Allows.
 type Scope int
 
-// The defined scopes, in increasing order of privilege. The zero value is
-// deliberately not a valid scope.
+// The defined scopes. Eval, Read, Write and Admin are in increasing order of
+// privilege. Ingest is a narrow push-only scope appended after them (so the
+// numeric values of the others are unchanged); it is not part of the ladder.
+// The zero value is deliberately not a valid scope.
 const (
 	Eval Scope = iota + 1
 	Read
 	Write
 	Admin
+	Ingest
 )
 
 // String returns the lowercase scope name ("eval", "read", "write", "admin").
@@ -46,17 +51,43 @@ func (s Scope) String() string {
 		return "write"
 	case Admin:
 		return "admin"
+	case Ingest:
+		return "ingest"
 	}
 	return "invalid"
 }
 
 // Valid reports whether s is one of the defined scopes.
-func (s Scope) Valid() bool { return s >= Eval && s <= Admin }
+func (s Scope) Valid() bool { return s >= Eval && s <= Ingest }
 
-// Allows reports whether s satisfies the required scope. Scopes are
-// hierarchical, so Admin allows everything. An invalid scope allows nothing.
+// rank orders scopes for "highest scope wins" comparisons. Ingest ranks below
+// Eval because it is the least capable credential.
+func (s Scope) rank() int {
+	if s == Ingest {
+		return 0
+	}
+	return int(s)
+}
+
+// Allows reports whether s satisfies the required scope. It is the single
+// place the scope rules live. An invalid scope allows nothing.
+//
+// Eval < Read < Write < Admin are hierarchical, so Admin allows everything on
+// the ladder. Ingest is deliberately outside it: it is satisfied only by
+// Ingest, Write and Admin (write and admin can already push results), and an
+// Ingest scope satisfies nothing but Ingest, so eval, read, write and admin
+// routes all refuse it.
 func (s Scope) Allows(required Scope) bool {
-	return s.Valid() && required.Valid() && s >= required
+	if !s.Valid() || !required.Valid() {
+		return false
+	}
+	if required == Ingest {
+		return s == Ingest || s == Write || s == Admin
+	}
+	if s == Ingest {
+		return false
+	}
+	return s >= required
 }
 
 // Principal identifies an authenticated caller.
@@ -97,7 +128,7 @@ func NewStatic(tokens map[Scope][]string) *Static {
 			scopes = append(scopes, sc)
 		}
 	}
-	sort.Slice(scopes, func(i, j int) bool { return scopes[i] < scopes[j] })
+	sort.Slice(scopes, func(i, j int) bool { return scopes[i].rank() < scopes[j].rank() })
 
 	best := map[[sha256.Size]byte]entry{}
 	var order [][sha256.Size]byte
@@ -114,7 +145,7 @@ func NewStatic(tokens map[Scope][]string) *Static {
 			if _, seen := best[d]; !seen {
 				order = append(order, d)
 			}
-			// Scopes are visited ascending, so later wins = highest scope.
+			// Scopes are visited by ascending rank, so later wins = highest scope.
 			best[d] = entry{digest: d, p: Principal{Name: name, Scope: sc}}
 		}
 	}

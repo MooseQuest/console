@@ -77,8 +77,13 @@ type Config struct {
 	// grace period. 0 turns the sweeper off (run it on exactly one replica).
 	// Defaults to DefaultStaleSweepInterval.
 	StaleSweepInterval time.Duration
+	// IngestMaxBatch is CONSOLE_INGEST_MAX_BATCH: the most records one
+	// POST /api/ingest accepts. Defaults to DefaultIngestMaxBatch and is clamped
+	// to 1..1000. Read it through EffectiveIngestMaxBatch.
+	IngestMaxBatch int
 
 	staleSweepErr error // CONSOLE_STALE_SWEEP_INTERVAL error from FromEnv, reported by Validate
+	ingestErr     error // CONSOLE_INGEST_MAX_BATCH error from FromEnv, reported by Validate
 	authErr       error // token-source error from FromEnv, reported by Validate
 	retentionErr  error // CONSOLE_AUDIT_RETENTION_DAYS error from FromEnv, reported by Validate
 }
@@ -96,6 +101,9 @@ func (c Config) Validate() error {
 	}
 	if c.retentionErr != nil {
 		return c.retentionErr
+	}
+	if c.ingestErr != nil {
+		return c.ingestErr
 	}
 	if c.AuditRetentionDays < 0 || c.AuditRetentionDays > MaxAuditRetentionDays {
 		return fmt.Errorf("invalid audit retention %d days: must be between 0 and %d", c.AuditRetentionDays, MaxAuditRetentionDays)
@@ -123,6 +131,7 @@ func Default() Config {
 		CookieSecure: CookieSecureAuto,
 
 		AuditRetentionDays: DefaultAuditRetentionDays,
+		IngestMaxBatch:     DefaultIngestMaxBatch,
 		StaleSweepInterval: DefaultStaleSweepInterval,
 	}
 }
@@ -147,6 +156,8 @@ func Default() Config {
 //	                       allowed through the cross-origin check behind a Host-rewriting proxy
 //	CONSOLE_AUDIT_RETENTION_DAYS  days of key audit events to keep: unset = 90,
 //	                       0 = forever; negative or non-numeric fails Validate
+//	CONSOLE_INGEST_MAX_BATCH  most records per POST /api/ingest: unset = 100,
+//	                       clamped to 1..1000; non-numeric fails Validate
 //	CONSOLE_STALE_SWEEP_INTERVAL  how often serve checks push components for
 //	                       staleness: unset = 30s, 0 = off, else 1s to 24h
 //	CONSOLE_{ADMIN,WRITE,READ,EVAL}_TOKENS  comma-separated API tokens per scope
@@ -174,6 +185,7 @@ func FromEnv() Config {
 	}
 	c.loadAuth()
 	c.loadRetention()
+	c.loadIngest()
 	c.loadStaleSweep()
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_METRICS"))) {
 	case "off", "false", "0", "no":

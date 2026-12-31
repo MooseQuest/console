@@ -37,6 +37,9 @@ type Server struct {
 	throttle *auth.Throttle
 	// crossOrigin is the Origin/Sec-Fetch-Site check (see csrf.go).
 	crossOrigin *http.CrossOriginProtection
+	// ingestAuthz is the optional per-key authorizer for POST /api/ingest (see
+	// ingest.go); nil allows every key the credential's scope reaches.
+	ingestAuthz ingestAuthorizer
 	// patterns records every pattern registered on the mux, so tests can
 	// assert each has an entry in routeScopes.
 	patterns []string
@@ -91,6 +94,7 @@ func (s *Server) Routes() {
 	s.handleFunc("DELETE /api/components/{key}", s.handleDeleteComponent)
 	s.handleFunc("POST /api/components/{key}/check", s.handleCheckComponent)
 	s.handleFunc("POST /api/components/{key}/result", s.handlePushResult)
+	s.handleFunc("POST /api/ingest", s.handleIngest)
 
 	// Admin API for managed keys and the audit log (see authkeys.go).
 	s.handleFunc("POST /api/auth/keys", s.handleCreateKey)

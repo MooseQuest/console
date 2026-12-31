@@ -26,15 +26,15 @@ var (
 // MaxKeyNameLen bounds a managed key's name, in bytes.
 const MaxKeyNameLen = 128
 
-// ParseScope parses a scope name ("eval", "read", "write", "admin"),
+// ParseScope parses a scope name ("eval", "read", "write", "admin", "ingest"),
 // case-insensitively and ignoring surrounding space.
 func ParseScope(s string) (Scope, error) {
-	for _, sc := range []Scope{Eval, Read, Write, Admin} {
+	for _, sc := range []Scope{Eval, Read, Write, Admin, Ingest} {
 		if sc.String() == strings.ToLower(strings.TrimSpace(s)) {
 			return sc, nil
 		}
 	}
-	return 0, fmt.Errorf("invalid scope %q: must be eval, read, write or admin", s)
+	return 0, fmt.Errorf("invalid scope %q: must be eval, read, write, admin or ingest", s)
 }
 
 // NewID returns a random 128-bit hex identifier, as used for key and audit
@@ -88,10 +88,10 @@ func CreateManagedKey(ctx context.Context, ks KeyStore, n NewKey) (CreatedKey, e
 	case len(name) > MaxKeyNameLen:
 		return CreatedKey{}, fmt.Errorf("%w: name is longer than %d bytes", ErrInvalidKey, MaxKeyNameLen)
 	case !n.Scope.Valid():
-		return CreatedKey{}, fmt.Errorf("%w: scope must be eval, read, write or admin", ErrInvalidKey)
+		return CreatedKey{}, fmt.Errorf("%w: scope must be eval, read, write, admin or ingest", ErrInvalidKey)
 	case !n.ExpiresAt.IsZero() && !n.ExpiresAt.After(n.Now):
 		return CreatedKey{}, fmt.Errorf("%w: expiry must be in the future", ErrInvalidKey)
-	case n.Ceiling.Valid() && n.Scope > n.Ceiling:
+	case n.Ceiling.Valid() && !n.Ceiling.Allows(n.Scope):
 		return CreatedKey{}, ErrScopeCeiling
 	}
 	tok, err := GenerateToken()

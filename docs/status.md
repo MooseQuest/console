@@ -284,6 +284,7 @@ console status delete web
 | `DELETE` | `/api/components/{key}` | Delete a component |
 | `POST` | `/api/components/{key}/check` | Run a check now |
 | `POST` | `/api/components/{key}/result` | Push a result for a component |
+| `POST` | `/api/ingest` | Push a batch of results with an `ingest` key (see [API](api.md#post-apiingest)) |
 
 ```bash
 # Register a component

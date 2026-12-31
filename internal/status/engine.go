@@ -25,6 +25,12 @@ type Engine struct {
 	// optional: nil disables emission (and the extra read it requires).
 	emit func(core.Event)
 
+	// seqMu guards seqs, the per-component high-water mark of the optional
+	// sequence number on ingested results (see IngestAt). It lives in memory
+	// only, so a restart clears it; dedupe is best effort across restarts.
+	seqMu sync.Mutex
+	seqs  map[string]uint64
+
 	// now is the server clock used to evaluate staleness; tests override it.
 	now func() time.Time
 }
@@ -99,7 +105,36 @@ func (e *Engine) UpdateComponent(ctx context.Context, c core.Component) error {
 
 // DeleteComponent removes a component by key.
 func (e *Engine) DeleteComponent(ctx context.Context, key string) error {
-	return e.comps.DeleteComponent(ctx, key)
+	if err := e.comps.DeleteComponent(ctx, key); err != nil {
+		return err
+	}
+	// Drop the dedupe mark so the map stays bounded by the live components and
+	// a recreated component starts fresh.
+	e.seqMu.Lock()
+	delete(e.seqs, key)
+	e.seqMu.Unlock()
+	return nil
+}
+
+// HasComponents checks that every key names an existing component. It returns
+// the first key (in argument order) that does not, or "" when all exist. A
+// store error other than core.ErrNotFound is returned as err. It writes
+// nothing, so a batch can be checked before any item is applied.
+func (e *Engine) HasComponents(ctx context.Context, keys []string) (missing string, err error) {
+	seen := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		if _, err := e.comps.GetComponent(ctx, k); err != nil {
+			if errors.Is(err, core.ErrNotFound) {
+				return k, nil
+			}
+			return "", err
+		}
+	}
+	return "", nil
 }
 
 // Run checks a single component with its configured provider, records the
@@ -143,6 +178,23 @@ const MaxIngestMessage = 1024
 // message, so callers can map them to a client error.
 var ErrInvalidIngest = errors.New("invalid result")
 
+// ValidateIngest checks the client-supplied parts of a pushed result: the
+// state (0..3), the message length and the values and unit. Any failure wraps
+// ErrInvalidIngest. It is the one validator behind Ingest, IngestAt and the
+// batch endpoint's up-front pass, so they cannot disagree.
+func ValidateIngest(state core.HealthState, message string, values map[string]float64, unit string) error {
+	if state < core.StateUnknown || state > core.StateDown {
+		return fmt.Errorf("%w: state must be 0..3", ErrInvalidIngest)
+	}
+	if len(message) > MaxIngestMessage {
+		return fmt.Errorf("%w: message longer than %d bytes", ErrInvalidIngest, MaxIngestMessage)
+	}
+	if err := ValidateValues(values, unit); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalidIngest, err)
+	}
+	return nil
+}
+
 // Ingest records an externally pushed result for an existing component. It
 // shares Run's prior-state lookup, RecordCheck and transition emission, so a
 // push that takes a component down (or brings it back) notifies exactly like a
@@ -153,21 +205,44 @@ var ErrInvalidIngest = errors.New("invalid result")
 // core.ErrNotFound. If the result cannot be stored, Ingest returns the error so
 // the caller can push it again.
 func (e *Engine) Ingest(ctx context.Context, key string, state core.HealthState, message string, values map[string]float64, unit string) (core.Check, error) {
-	if state < core.StateUnknown || state > core.StateDown {
-		return core.Check{}, fmt.Errorf("%w: state must be 0..3", ErrInvalidIngest)
-	}
-	if len(message) > MaxIngestMessage {
-		return core.Check{}, fmt.Errorf("%w: message longer than %d bytes", ErrInvalidIngest, MaxIngestMessage)
-	}
-	if err := ValidateValues(values, unit); err != nil {
-		return core.Check{}, fmt.Errorf("%w: %s", ErrInvalidIngest, err)
+	check, _, err := e.IngestAt(ctx, key, state, message, values, unit, nil)
+	return check, err
+}
+
+// IngestAt is Ingest with an optional per-component sequence number. It shares
+// every validation and the record/emit path with Ingest, so the two cannot
+// drift. When seq is non-nil and not greater than the highest sequence already
+// applied for key since the process started, the result is a duplicate: nothing
+// is recorded, no event is emitted, and applied is false with a nil error. A nil
+// seq is always applied. If recording fails the sequence mark is rolled back so
+// the caller can send the same result again.
+func (e *Engine) IngestAt(ctx context.Context, key string, state core.HealthState, message string, values map[string]float64, unit string, seq *uint64) (check core.Check, applied bool, err error) {
+	if err := ValidateIngest(state, message, values, unit); err != nil {
+		return core.Check{}, false, err
 	}
 	comp, err := e.comps.GetComponent(ctx, key)
 	if err != nil {
-		return core.Check{}, err
+		return core.Check{}, false, err
+	}
+	var prevMark uint64
+	var hadMark bool
+	if seq != nil {
+		// Reserve the sequence before recording so two concurrent requests with
+		// the same seq cannot both apply.
+		e.seqMu.Lock()
+		prevMark, hadMark = e.seqs[comp.Key]
+		if hadMark && *seq <= prevMark {
+			e.seqMu.Unlock()
+			return core.Check{}, false, nil
+		}
+		if e.seqs == nil {
+			e.seqs = make(map[string]uint64)
+		}
+		e.seqs[comp.Key] = *seq
+		e.seqMu.Unlock()
 	}
 	prevState := e.prevState(ctx, comp.Key)
-	check := core.Check{
+	check = core.Check{
 		Component: comp.Key,
 		State:     state,
 		Message:   message,
@@ -176,9 +251,20 @@ func (e *Engine) Ingest(ctx context.Context, key string, state core.HealthState,
 		Unit:      unit,
 	}
 	if err := e.recordAndEmit(ctx, comp, prevState, check); err != nil {
-		return core.Check{}, fmt.Errorf("record result: %w", err)
+		if seq != nil {
+			e.seqMu.Lock()
+			if e.seqs[comp.Key] == *seq {
+				if hadMark {
+					e.seqs[comp.Key] = prevMark
+				} else {
+					delete(e.seqs, comp.Key)
+				}
+			}
+			e.seqMu.Unlock()
+		}
+		return core.Check{}, false, fmt.Errorf("record result: %w", err)
 	}
-	return check, nil
+	return check, true, nil
 }
 
 // prevState returns the latest recorded state for key, or StateUnknown. It is

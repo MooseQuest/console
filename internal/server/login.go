@@ -83,6 +83,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p, err := s.authenticateToken(r, token)
+	if err == nil && p.Scope == auth.Ingest {
+		// An ingest key can only push results; a dashboard session for it
+		// would be useless, so it gets the same generic failure as a bad token.
+		err = auth.ErrUnauthenticated
+	}
 	if err != nil {
 		if !errors.Is(err, auth.ErrUnauthenticated) {
 			s.log.Error("authenticator error", "request_id", RequestID(r.Context()))

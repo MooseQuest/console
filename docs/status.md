@@ -164,6 +164,45 @@ push component and record nothing, so they cannot overwrite a pushed result. The
 dashboard hides "Check now" for push components and shows `stale (down)` or
 `stale (degraded)` as text next to a hollow dot.
 
+### Stale notifications
+
+`console serve` runs a sweeper that notifies when a push component goes stale
+and when it comes back. It checks every `CONSOLE_STALE_SWEEP_INTERVAL` (default
+`30s`; `0` turns it off; otherwise `1s` to `24h`).
+
+- A component that goes from fresh to stale sends one event, `component_down`
+  or `component_degraded` to match `stale_state`. The title is `<name> is stale
+  (<state>)` and the message starts with `stale:`; the event's time is when
+  staleness began (last result plus `stale_after`). Notifiers treat it like any
+  other down or degraded event, so PagerDuty pages and ntfy sets its priority as
+  usual. Match the `stale:` prefix to tell it from a pushed failure. A
+  component whose last pushed state was already that state still sends it:
+  silence is new information.
+- When a stale component reports again (or you raise `stale_after` so it is no
+  longer stale), the sweeper sends one `component_recovered` event if the new
+  state is operational. It stays quiet when the push itself already announced
+  the change (for example down, then a push of operational), and when the new
+  state is degraded or down.
+- Pull components are never read or changed by the sweeper.
+- The first sweep after startup only records the current state, and nothing is
+  sent for one interval after startup. A component that goes stale inside that
+  window is announced on the first sweep after it.
+- The sweeper keeps its state in memory and writes nothing to the database.
+
+Restart gap: a component that went stale while Console was down is not
+announced when it comes back up (the dashboard still shows it stale). A later
+push still sends the recovery.
+
+Several `serve` replicas: run the sweeper on exactly one. Set
+`CONSOLE_STALE_SWEEP_INTERVAL=0` on the others. Only the replica with a nonzero
+interval announces stale and recovery, and recovery is still detected when a
+push is taken by any replica. If that replica stops, stale alerts stop until it
+returns. Two replicas that both sweep would notify twice; that is unsupported.
+
+A failed sweep (the store could not be read) is logged and counted in
+`console_notify_sent_total{sink="stale_sweeper",outcome="error"}`; the next
+sweep runs as normal.
+
 ## Checks and health states
 
 A **check** is one point-in-time observation:

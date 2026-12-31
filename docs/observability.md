@@ -99,7 +99,7 @@ Route labels are the registered mux pattern (for example
 | `console_check_results_total` | counter | `provider`, `state` | Check results; `state` is `operational`, `degraded`, `down`, or `unknown`. |
 | `console_flag_evaluations_total` | counter | `result` | Flag evaluations; `result` is `on`, `off`, `not_found`, or `error`. |
 | `console_flag_eval_duration_seconds` | histogram | | Flag evaluation latency. |
-| `console_notify_sent_total` | counter | `sink`, `outcome` | Notification attempts; `outcome` is `ok` or `error`. |
+| `console_notify_sent_total` | counter | `sink`, `outcome` | Notification attempts; `outcome` is `ok` or `error`. `sink` is a notifier name, or `stale_sweeper` for a failed stale sweep (always `error`). |
 | `console_ingest_records_total` | counter | `outcome` | Records sent to `POST /api/ingest`; `outcome` is `applied`, `duplicate` or `rejected` (a rejected batch counts every record in it). |
 | `go_goroutines` | gauge | | Live goroutines. |
 | `go_memstats_heap_alloc_bytes` | gauge | | Bytes of allocated heap objects. |

@@ -295,7 +295,7 @@ default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; f
 External and inline scripts are both blocked. The only non-`'self'` source is
 `data:` for images.
 
-### Vendored htmx — ✅ Done (Unreleased)
+### Vendored htmx — ✅ Done (v0.9.0)
 
 htmx is embedded in the binary and served from `/static/`, so the dashboard
 makes no third-party requests and works offline. The `<script>` tag carries an
@@ -399,7 +399,7 @@ hosts prefer an SSH tunnel to the loopback address over the override.
 | Secrets plaintext at rest | High | 🔜 At-rest encryption planned |
 | SSRF via status providers and webhooks | High | 🔜 Private-range-blocking egress client planned |
 | CSRF on dashboard POSTs | High | ✅ Session CSRF token + cross-origin check |
-| Login brute force behind a reverse proxy | Medium | Set `CONSOLE_CLIENT_IP_HEADER` so the throttle keys on each client (Unreleased); without it, proxied clients share one key |
+| Login brute force behind a reverse proxy | Medium | Set `CONSOLE_CLIENT_IP_HEADER` so the throttle keys on each client (v0.9.0); without it, proxied clients share one key |
 | Secrets leaking into logs via URL error messages | Medium | ✅ Credential redaction done (v0.2.1) |
 | Unbounded LLM reads / no server timeouts / RunAll fan-out | Medium | ✅ All three bounded (v0.2.1) |
 | Default bind to all interfaces | High | ✅ Changed to loopback by default (v0.2.1) |
@@ -407,4 +407,4 @@ hosts prefer an SSH tunnel to the loopback address over the override.
 | `localhost` trusted by name | Low | Loopback check does not resolve `localhost`; use `127.0.0.1` |
 | pprof exposure | Medium | ✅ Opt-in, separate loopback-only listener (override required for remote) |
 | Security headers | Low | ✅ Restrictive headers + CSP middleware added (v0.2.1) |
-| htmx from CDN without SRI | Low | ✅ Vendored with SRI; CDN dropped from the CSP (Unreleased) |
+| htmx from CDN without SRI | Low | ✅ Vendored with SRI; CDN dropped from the CSP (v0.9.0) |

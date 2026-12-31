@@ -6,6 +6,15 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
+Existing SQLite and Postgres databases gain two columns on first start. No
+manual step is needed.
+
+`PUT /api/components/{key}` replaces the whole component, so a client that
+updates components must send `group` and `labels` back or they are cleared. The
+MCP `add_component` tool and the CLI do not set them yet.
+
 ### Security
 - The dashboard no longer loads htmx from `unpkg.com`. htmx 2.0.11 (was 2.0.4)
   is embedded in the binary and served with an integrity hash, and the
@@ -16,7 +25,8 @@ include breaking changes to the API and plugin protocol.
 - `POST /api/components/{key}/result` (needs a `write` token) lets an external
   job push a component's state and message. Input is validated strictly, the
   check time is always stamped by the server, and state transitions fire the
-  same notifications as a pulled check.
+  same notifications as a pulled check. If the result cannot be stored, the
+  response is `500` so the job can push again.
 - `console-plugin-ntfy`: a notifier that publishes events to an ntfy topic
   (`CONSOLE_NTFY_TOPIC`, `CONSOLE_NTFY_SERVER`, `CONSOLE_NTFY_TOKEN_FILE`), with
   severity mapped to ntfy priority, a title, and tags. The access token is read
@@ -30,19 +40,14 @@ include breaking changes to the API and plugin protocol.
   address, so clients get separate buckets.
 - `CONSOLE_TRUSTED_ORIGINS`: origins allowed through the dashboard cross-origin
   check when a proxy rewrites `Host`, which previously made every dashboard
-  POST (including login) fail with `403`.
+  POST (including login) fail with `403`. A trailing slash, uppercase letters
+  and a default port are normalized.
 - Components accept an optional `group` string and an optional `labels` map of
   string key/value tags, over the HTTP API, the plugin store protocol (fields 8
   and 9) and both built-in stores. Both fields are omitted from JSON when empty,
   so existing clients and payloads are unaffected. Labels are never redacted;
   dotted key prefixes (for example `team.owner`) are the interim namespacing
   convention.
-- Existing SQLite and Postgres databases gain the new columns in place on
-  startup (idempotent, no data loss).
-
-Note: `PUT /api/components/{key}` replaces the whole component, so a client
-that updates a component must send `group` and `labels` back or they are
-cleared. The MCP `add_component` tool and the CLI do not set them yet.
 
 ## [0.8.1] - 2026-12-30
 

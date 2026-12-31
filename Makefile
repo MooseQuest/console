@@ -33,8 +33,9 @@ fmt: ## Format all Go files
 run: build ## Build and run the server
 	./$(BINARY) serve
 
-tidy: ## Tidy module dependencies
+tidy: ## Tidy both modules (root first; contrib/otel depends on it)
 	go mod tidy
+	cd contrib/otel && go mod tidy
 
 clean: ## Remove build artifacts and local databases
 	rm -f $(BINARY) *.db *.db-shm *.db-wal

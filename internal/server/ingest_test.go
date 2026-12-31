@@ -215,6 +215,7 @@ func TestIngestBadRequests(t *testing.T) {
 		{"observed_at not rfc3339", batch(rec("job.nightly", 0, `"observed_at":"yesterday"`)), "records[0]: observed_at must be an RFC 3339 time"},
 		{"observed_at too old", batch(rec("job.nightly", 0, ""), rec("job.nightly", 0, ts(-25*time.Hour))), "records[1]: observed_at is outside the accepted window"},
 		{"observed_at too far ahead", batch(rec("job.nightly", 0, ts(10*time.Minute))), "records[0]: observed_at is outside the accepted window"},
+		{"values entry wrong type", batch(rec("job.nightly", 0, `"values":{"q":"x"}`)), `records[0]: field "values" has the wrong type`},
 		{"bad second record", batch(rec("job.nightly", 0, ""), rec("job.hourly", 9, "")), "records[1]: state must be 0..3"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -250,6 +251,8 @@ func TestIngestErrorsDoNotEchoValues(t *testing.T) {
 		`{"records":[{"kind":"SECRETKIND","key":"x"}]}`,
 		`{"records":[{"kind":"result","key":"x","state":0,"observed_at":"SECRETSTAMP"}]}`,
 		`{"records":[{"kind":"result","key":"x","state":"SECRETSTATE"}]}`,
+		`{"records":[{"kind":"result","key":"x","state":0,"SECRETFIELD":1}]}`,
+		`{"records":[{"kind":"result","key":"x","state":0,"values":{"SECRETVALNAME":"x"}}]}`,
 	} {
 		rr := e.post(tokIngest, body)
 		if rr.Code != 400 || strings.Contains(rr.Body.String(), "SECRET") {

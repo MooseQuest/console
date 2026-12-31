@@ -93,8 +93,9 @@ them). `ingest` is deliberately outside that ladder: an `ingest` key satisfies
 only `POST /api/ingest` and is refused everywhere else, and `POST /api/ingest`
 is satisfied by `ingest`, `write` and `admin` (they can already push results),
 never by `eval` or `read`. The rule lives in `auth.Scope.Allows`. A creator can
-mint a scope only if its own scope allows it, so `write` and `admin` can mint
-`ingest` and `ingest` can mint nothing but `ingest`. An `ingest` token cannot
+mint a scope only if its own scope allows it. The key routes themselves need
+`admin`, so in practice only an `admin` key mints keys, `ingest` included, and
+an `ingest` key mints nothing. An `ingest` token cannot
 sign in to the dashboard. There is no environment variable for `ingest` tokens;
 they are managed keys only, so a later per-key allow-list can attach to a key
 id. `POST .../check` is `write`

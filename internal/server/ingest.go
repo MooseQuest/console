@@ -386,13 +386,25 @@ func decodeStrict(raw json.RawMessage, dst any) error {
 
 // describeDecodeError turns a decoding error into text that names a field but
 // never echoes a value.
+// recordFields are the documented record fields. An error names a field only
+// when it is one of these, so error text never repeats a name the client made
+// up (an unknown field, or a key inside values).
+var recordFields = map[string]bool{
+	"kind": true, "key": true, "state": true, "message": true,
+	"values": true, "unit": true, "seq": true, "observed_at": true,
+}
+
 func describeDecodeError(err error) error {
 	var ute *json.UnmarshalTypeError
 	if errors.As(err, &ute) && ute.Field != "" {
-		return fmt.Errorf("field %q has the wrong type", clip(ute.Field, 64))
+		top, _, _ := strings.Cut(ute.Field, ".")
+		if recordFields[top] {
+			return fmt.Errorf("field %q has the wrong type", top)
+		}
+		return errors.New("a field has the wrong type")
 	}
-	if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-		return fmt.Errorf("unknown field %s", clip(name, 64))
+	if strings.HasPrefix(err.Error(), "json: unknown field ") {
+		return errors.New("unknown field")
 	}
 	return errors.New("malformed record")
 }

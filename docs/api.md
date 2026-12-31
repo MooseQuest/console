@@ -528,7 +528,11 @@ check, nothing is applied. Records then apply in order.
 - **Duplicates.** Console remembers the highest `seq` it applied per component,
   in memory. A record whose `seq` is not higher is skipped: no check is stored
   and no notification fires. Records without a `seq` always apply. A restart
-  clears the memory, so this is best effort; use a monotonic `seq`.
+  clears the memory, so this is best effort; use a monotonic `seq`. A `seq`
+  far ahead of the collector's real sequence (for example the largest
+  integer) makes every later record for that component come back
+  `duplicate` with `200` until Console restarts or the component is deleted,
+  so only send `seq` values your collector actually generates.
 - **Limits.** At most `CONSOLE_INGEST_MAX_BATCH` records (default 100, clamped
   to 1..1000); the body is capped at 4 KiB plus 2 KiB per allowed record.
 - **Strict decoding.** An unknown field (in the envelope or a record), an

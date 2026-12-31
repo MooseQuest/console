@@ -481,6 +481,8 @@ type Check struct {
 	Message           string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
 	LatencyNanos      int64                  `protobuf:"varint,4,opt,name=latency_nanos,json=latencyNanos,proto3" json:"latency_nanos,omitempty"`
 	CheckedAtUnixNano int64                  `protobuf:"varint,5,opt,name=checked_at_unix_nano,json=checkedAtUnixNano,proto3" json:"checked_at_unix_nano,omitempty"`
+	Values            map[string]float64     `protobuf:"bytes,6,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"fixed64,2,opt,name=value"`
+	Unit              string                 `protobuf:"bytes,7,opt,name=unit,proto3" json:"unit,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -548,6 +550,20 @@ func (x *Check) GetCheckedAtUnixNano() int64 {
 		return x.CheckedAtUnixNano
 	}
 	return 0
+}
+
+func (x *Check) GetValues() map[string]float64 {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+func (x *Check) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
 }
 
 type CheckList struct {
@@ -641,13 +657,18 @@ const file_proto_store_proto_rawDesc = "" +
 	"\rComponentList\x12<\n" +
 	"\n" +
 	"components\x18\x01 \x03(\v2\x1c.console.plugin.v1.ComponentR\n" +
-	"components\"\xab\x01\n" +
+	"components\"\xb8\x02\n" +
 	"\x05Check\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\x05R\x05state\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12#\n" +
 	"\rlatency_nanos\x18\x04 \x01(\x03R\flatencyNanos\x12/\n" +
-	"\x14checked_at_unix_nano\x18\x05 \x01(\x03R\x11checkedAtUnixNano\"=\n" +
+	"\x14checked_at_unix_nano\x18\x05 \x01(\x03R\x11checkedAtUnixNano\x12<\n" +
+	"\x06values\x18\x06 \x03(\v2$.console.plugin.v1.Check.ValuesEntryR\x06values\x12\x12\n" +
+	"\x04unit\x18\a \x01(\tR\x04unit\x1a9\n" +
+	"\vValuesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x01\"=\n" +
 	"\tCheckList\x120\n" +
 	"\x06checks\x18\x01 \x03(\v2\x18.console.plugin.v1.CheckR\x06checks2\xc7\a\n" +
 	"\fStoreService\x12?\n" +
@@ -681,7 +702,7 @@ func file_proto_store_proto_rawDescGZIP() []byte {
 	return file_proto_store_proto_rawDescData
 }
 
-var file_proto_store_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_proto_store_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_proto_store_proto_goTypes = []any{
 	(*Empty)(nil),         // 0: console.plugin.v1.Empty
 	(*Key)(nil),           // 1: console.plugin.v1.Key
@@ -694,6 +715,7 @@ var file_proto_store_proto_goTypes = []any{
 	(*CheckList)(nil),     // 8: console.plugin.v1.CheckList
 	nil,                   // 9: console.plugin.v1.Component.ConfigEntry
 	nil,                   // 10: console.plugin.v1.Component.LabelsEntry
+	nil,                   // 11: console.plugin.v1.Check.ValuesEntry
 }
 var file_proto_store_proto_depIdxs = []int32{
 	2,  // 0: console.plugin.v1.Flag.variants:type_name -> console.plugin.v1.Variant
@@ -701,40 +723,41 @@ var file_proto_store_proto_depIdxs = []int32{
 	9,  // 2: console.plugin.v1.Component.config:type_name -> console.plugin.v1.Component.ConfigEntry
 	10, // 3: console.plugin.v1.Component.labels:type_name -> console.plugin.v1.Component.LabelsEntry
 	5,  // 4: console.plugin.v1.ComponentList.components:type_name -> console.plugin.v1.Component
-	7,  // 5: console.plugin.v1.CheckList.checks:type_name -> console.plugin.v1.Check
-	3,  // 6: console.plugin.v1.StoreService.CreateFlag:input_type -> console.plugin.v1.Flag
-	1,  // 7: console.plugin.v1.StoreService.GetFlag:input_type -> console.plugin.v1.Key
-	0,  // 8: console.plugin.v1.StoreService.ListFlags:input_type -> console.plugin.v1.Empty
-	3,  // 9: console.plugin.v1.StoreService.UpdateFlag:input_type -> console.plugin.v1.Flag
-	1,  // 10: console.plugin.v1.StoreService.DeleteFlag:input_type -> console.plugin.v1.Key
-	5,  // 11: console.plugin.v1.StoreService.CreateComponent:input_type -> console.plugin.v1.Component
-	1,  // 12: console.plugin.v1.StoreService.GetComponent:input_type -> console.plugin.v1.Key
-	0,  // 13: console.plugin.v1.StoreService.ListComponents:input_type -> console.plugin.v1.Empty
-	5,  // 14: console.plugin.v1.StoreService.UpdateComponent:input_type -> console.plugin.v1.Component
-	1,  // 15: console.plugin.v1.StoreService.DeleteComponent:input_type -> console.plugin.v1.Key
-	7,  // 16: console.plugin.v1.StoreService.RecordCheck:input_type -> console.plugin.v1.Check
-	1,  // 17: console.plugin.v1.StoreService.LatestCheck:input_type -> console.plugin.v1.Key
-	0,  // 18: console.plugin.v1.StoreService.LatestChecks:input_type -> console.plugin.v1.Empty
-	0,  // 19: console.plugin.v1.StoreService.Ping:input_type -> console.plugin.v1.Empty
-	0,  // 20: console.plugin.v1.StoreService.CreateFlag:output_type -> console.plugin.v1.Empty
-	3,  // 21: console.plugin.v1.StoreService.GetFlag:output_type -> console.plugin.v1.Flag
-	4,  // 22: console.plugin.v1.StoreService.ListFlags:output_type -> console.plugin.v1.FlagList
-	0,  // 23: console.plugin.v1.StoreService.UpdateFlag:output_type -> console.plugin.v1.Empty
-	0,  // 24: console.plugin.v1.StoreService.DeleteFlag:output_type -> console.plugin.v1.Empty
-	0,  // 25: console.plugin.v1.StoreService.CreateComponent:output_type -> console.plugin.v1.Empty
-	5,  // 26: console.plugin.v1.StoreService.GetComponent:output_type -> console.plugin.v1.Component
-	6,  // 27: console.plugin.v1.StoreService.ListComponents:output_type -> console.plugin.v1.ComponentList
-	0,  // 28: console.plugin.v1.StoreService.UpdateComponent:output_type -> console.plugin.v1.Empty
-	0,  // 29: console.plugin.v1.StoreService.DeleteComponent:output_type -> console.plugin.v1.Empty
-	0,  // 30: console.plugin.v1.StoreService.RecordCheck:output_type -> console.plugin.v1.Empty
-	7,  // 31: console.plugin.v1.StoreService.LatestCheck:output_type -> console.plugin.v1.Check
-	8,  // 32: console.plugin.v1.StoreService.LatestChecks:output_type -> console.plugin.v1.CheckList
-	0,  // 33: console.plugin.v1.StoreService.Ping:output_type -> console.plugin.v1.Empty
-	20, // [20:34] is the sub-list for method output_type
-	6,  // [6:20] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	11, // 5: console.plugin.v1.Check.values:type_name -> console.plugin.v1.Check.ValuesEntry
+	7,  // 6: console.plugin.v1.CheckList.checks:type_name -> console.plugin.v1.Check
+	3,  // 7: console.plugin.v1.StoreService.CreateFlag:input_type -> console.plugin.v1.Flag
+	1,  // 8: console.plugin.v1.StoreService.GetFlag:input_type -> console.plugin.v1.Key
+	0,  // 9: console.plugin.v1.StoreService.ListFlags:input_type -> console.plugin.v1.Empty
+	3,  // 10: console.plugin.v1.StoreService.UpdateFlag:input_type -> console.plugin.v1.Flag
+	1,  // 11: console.plugin.v1.StoreService.DeleteFlag:input_type -> console.plugin.v1.Key
+	5,  // 12: console.plugin.v1.StoreService.CreateComponent:input_type -> console.plugin.v1.Component
+	1,  // 13: console.plugin.v1.StoreService.GetComponent:input_type -> console.plugin.v1.Key
+	0,  // 14: console.plugin.v1.StoreService.ListComponents:input_type -> console.plugin.v1.Empty
+	5,  // 15: console.plugin.v1.StoreService.UpdateComponent:input_type -> console.plugin.v1.Component
+	1,  // 16: console.plugin.v1.StoreService.DeleteComponent:input_type -> console.plugin.v1.Key
+	7,  // 17: console.plugin.v1.StoreService.RecordCheck:input_type -> console.plugin.v1.Check
+	1,  // 18: console.plugin.v1.StoreService.LatestCheck:input_type -> console.plugin.v1.Key
+	0,  // 19: console.plugin.v1.StoreService.LatestChecks:input_type -> console.plugin.v1.Empty
+	0,  // 20: console.plugin.v1.StoreService.Ping:input_type -> console.plugin.v1.Empty
+	0,  // 21: console.plugin.v1.StoreService.CreateFlag:output_type -> console.plugin.v1.Empty
+	3,  // 22: console.plugin.v1.StoreService.GetFlag:output_type -> console.plugin.v1.Flag
+	4,  // 23: console.plugin.v1.StoreService.ListFlags:output_type -> console.plugin.v1.FlagList
+	0,  // 24: console.plugin.v1.StoreService.UpdateFlag:output_type -> console.plugin.v1.Empty
+	0,  // 25: console.plugin.v1.StoreService.DeleteFlag:output_type -> console.plugin.v1.Empty
+	0,  // 26: console.plugin.v1.StoreService.CreateComponent:output_type -> console.plugin.v1.Empty
+	5,  // 27: console.plugin.v1.StoreService.GetComponent:output_type -> console.plugin.v1.Component
+	6,  // 28: console.plugin.v1.StoreService.ListComponents:output_type -> console.plugin.v1.ComponentList
+	0,  // 29: console.plugin.v1.StoreService.UpdateComponent:output_type -> console.plugin.v1.Empty
+	0,  // 30: console.plugin.v1.StoreService.DeleteComponent:output_type -> console.plugin.v1.Empty
+	0,  // 31: console.plugin.v1.StoreService.RecordCheck:output_type -> console.plugin.v1.Empty
+	7,  // 32: console.plugin.v1.StoreService.LatestCheck:output_type -> console.plugin.v1.Check
+	8,  // 33: console.plugin.v1.StoreService.LatestChecks:output_type -> console.plugin.v1.CheckList
+	0,  // 34: console.plugin.v1.StoreService.Ping:output_type -> console.plugin.v1.Empty
+	21, // [21:35] is the sub-list for method output_type
+	7,  // [7:21] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_proto_store_proto_init() }
@@ -748,7 +771,7 @@ func file_proto_store_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_store_proto_rawDesc), len(file_proto_store_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

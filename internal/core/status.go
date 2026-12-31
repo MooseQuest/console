@@ -55,6 +55,13 @@ type Check struct {
 	Message   string        `json:"message,omitempty"`
 	Latency   time.Duration `json:"latency,omitempty"`
 	CheckedAt time.Time     `json:"checked_at"`
+	// Values are optional named numeric measurements taken with the check (for
+	// example "queue_depth"). Names and counts are validated by
+	// status.ValidateValues. Nil when the check carries none.
+	Values map[string]float64 `json:"values,omitempty"`
+	// Unit is the single unit shared by every entry in Values. It is empty
+	// whenever Values is empty.
+	Unit string `json:"unit,omitempty"`
 
 	// Stale and LastState are computed by EvaluateStale on read and are never
 	// stored. Stale is true when a push component has gone silent for longer

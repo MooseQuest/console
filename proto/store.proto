@@ -80,6 +80,8 @@ message Check {
   string message = 3;
   int64 latency_nanos = 4;
   int64 checked_at_unix_nano = 5;
+  map<string, double> values = 6;
+  string unit = 7;
 }
 
 message CheckList {

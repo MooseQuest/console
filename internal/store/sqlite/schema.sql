@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS checks (
 	message    TEXT NOT NULL DEFAULT '',
 	latency    INTEGER NOT NULL DEFAULT 0, -- nanoseconds (time.Duration)
 	checked_at TEXT NOT NULL,
+	vals       TEXT, -- JSON object name -> number; NULL when none
+	unit       TEXT NOT NULL DEFAULT '',
 	FOREIGN KEY (component) REFERENCES components(key) ON DELETE CASCADE
 );
 

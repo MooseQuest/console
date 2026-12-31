@@ -106,7 +106,8 @@ func TestStorePlugin_ComponentAndCheckRoundTrip(t *testing.T) {
 		t.Fatalf("group/labels did not round-trip: %+v", got)
 	}
 
-	ck := core.Check{Component: "api", State: core.StateDegraded, Message: "slow", Latency: 1234}
+	ck := core.Check{Component: "api", State: core.StateDegraded, Message: "slow", Latency: 1234,
+		Values: map[string]float64{"depth": 3, "ratio": 0.1}, Unit: "jobs"}
 	if err := st.RecordCheck(ctx, ck); err != nil {
 		t.Fatalf("RecordCheck: %v", err)
 	}
@@ -114,7 +115,8 @@ func TestStorePlugin_ComponentAndCheckRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LatestCheck: %v", err)
 	}
-	if latest.State != core.StateDegraded || latest.Message != "slow" || latest.Latency != 1234 {
+	if latest.State != core.StateDegraded || latest.Message != "slow" || latest.Latency != 1234 ||
+		latest.Unit != "jobs" || len(latest.Values) != 2 || latest.Values["depth"] != 3 || latest.Values["ratio"] != 0.1 {
 		t.Fatalf("check did not round-trip: %+v", latest)
 	}
 

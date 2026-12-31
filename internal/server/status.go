@@ -97,9 +97,11 @@ const maxResultBodyBytes = 8 << 10
 // accepted only so a client that sends it is not rejected; it is ignored, and
 // the stored time is always the server's.
 type resultRequest struct {
-	State     *int            `json:"state"`
-	Message   string          `json:"message"`
-	CheckedAt json.RawMessage `json:"checked_at"`
+	State     *int               `json:"state"`
+	Message   string             `json:"message"`
+	CheckedAt json.RawMessage    `json:"checked_at"`
+	Values    map[string]float64 `json:"values"`
+	Unit      string             `json:"unit"`
 }
 
 // handlePushResult records an externally pushed result for an existing
@@ -128,7 +130,7 @@ func (s *Server) handlePushResult(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "state is required (0..3)")
 		return
 	}
-	check, err := s.app.Status.Ingest(r.Context(), r.PathValue("key"), core.HealthState(*req.State), req.Message)
+	check, err := s.app.Status.Ingest(r.Context(), r.PathValue("key"), core.HealthState(*req.State), req.Message, req.Values, req.Unit)
 	if err != nil {
 		if errors.Is(err, status.ErrInvalidIngest) {
 			badRequest(w, err.Error())

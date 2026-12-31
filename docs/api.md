@@ -422,11 +422,14 @@ curl -X POST localhost:8080/api/components/api/check
   "state": 1,
   "message": "status 200",
   "latency": 41200000,
-  "checked_at": "2026-06-15T12:00:00Z"
+  "checked_at": "2026-06-15T12:00:00Z",
+  // optional; present only when the provider reported structured values
+  "values": { "p95_ms": 41.2 },
+  "unit": "ms"
 }
 ```
 
-See [status](status.md) for provider config and the state mapping.
+`values` and `unit` are omitted when empty. See [status](status.md) for provider config and the state mapping.
 
 ### `POST /api/components/{key}/result`
 
@@ -446,6 +449,18 @@ curl -X POST localhost:8080/api/components/job.nightly/result \
 |---|---|---|
 | `state` | integer, required | `0` unknown, `1` operational, `2` degraded, `3` down |
 | `message` | string, optional | At most 1024 bytes |
+| `values` | object, optional | Named numbers, for example `{"queue_depth": 12}`. See below |
+| `unit` | string, optional | One unit for every entry in `values`. Requires `values` |
+
+Structured values: at most 16 entries; each name matches
+`^[a-z][a-z0-9_]{0,63}$` (lowercase letters, digits and underscore, starting
+with a letter; no dots); each value is a finite number; `unit` is at most 16
+characters with no control characters. A `unit` without `values`, or any other
+violation, returns `400` and nothing is recorded. Scheduled checks and status
+plugins follow the same rules, except that a violation drops `values` and
+`unit` and records the check anyway. The latest `values` and `unit` appear in
+`GET /api/health`, the check responses and the MCP check tools. A store plugin
+built before this field existed drops them; rebuild store plugins to keep them.
 
 The body is decoded strictly: an unknown field, trailing data after the JSON
 object, a missing or out-of-range `state`, or an oversize `message` returns

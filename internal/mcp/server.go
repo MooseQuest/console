@@ -64,11 +64,13 @@ func jsonResult(v any) (*mcp.CallToolResult, any, error) {
 // checkView renders a core.Check with a human-readable state string and
 // milliseconds, since core.HealthState marshals as an opaque integer.
 type checkView struct {
-	Component string    `json:"component"`
-	State     string    `json:"state"`
-	Message   string    `json:"message,omitempty"`
-	LatencyMS int64     `json:"latency_ms,omitempty"`
-	CheckedAt time.Time `json:"checked_at"`
+	Component string             `json:"component"`
+	State     string             `json:"state"`
+	Message   string             `json:"message,omitempty"`
+	LatencyMS int64              `json:"latency_ms,omitempty"`
+	CheckedAt time.Time          `json:"checked_at"`
+	Values    map[string]float64 `json:"values,omitempty"`
+	Unit      string             `json:"unit,omitempty"`
 	// Stale and LastState pass through core.Check's computed staleness.
 	Stale     bool    `json:"stale"`
 	LastState *string `json:"last_state,omitempty"`
@@ -88,6 +90,8 @@ func viewCheck(c core.Check) checkView {
 		Message:   c.Message,
 		LatencyMS: c.Latency.Milliseconds(),
 		CheckedAt: c.CheckedAt,
+		Values:    c.Values,
+		Unit:      c.Unit,
 	}
 }
 

@@ -153,7 +153,7 @@ func TestSweepRecoversAfterPush(t *testing.T) {
 		f.seedAndAdvance(2 * time.Hour)
 		f.sweep() // stale event
 
-		if _, err := f.e.Ingest(context.Background(), "job", core.StateOperational, "ok"); err != nil {
+		if _, err := f.e.Ingest(context.Background(), "job", core.StateOperational, "ok", nil, ""); err != nil {
 			t.Fatal(err)
 		}
 		f.clk.set(time.Now().UTC())
@@ -179,7 +179,7 @@ func TestSweepRecoversAfterPush(t *testing.T) {
 		f.seedAndAdvance(2 * time.Hour)
 		f.sweep() // stale event (new information: no result)
 
-		if _, err := f.e.Ingest(context.Background(), "job", core.StateOperational, "ok"); err != nil {
+		if _, err := f.e.Ingest(context.Background(), "job", core.StateOperational, "ok", nil, ""); err != nil {
 			t.Fatal(err)
 		}
 		f.clk.set(time.Now().UTC())
@@ -200,7 +200,7 @@ func TestSweepRecoversAfterPush(t *testing.T) {
 		f.record("job", core.StateOperational, f.base)
 		f.seedAndAdvance(2 * time.Hour)
 		f.sweep()
-		if _, err := f.e.Ingest(context.Background(), "job", core.StateDown, "bad"); err != nil {
+		if _, err := f.e.Ingest(context.Background(), "job", core.StateDown, "bad", nil, ""); err != nil {
 			t.Fatal(err)
 		}
 		f.clk.set(time.Now().UTC())
@@ -259,7 +259,7 @@ func TestSweepNeverPushedComponent(t *testing.T) {
 		!strings.HasSuffix(ev.Message, "last reported unknown") {
 		t.Fatalf("event = %+v", ev)
 	}
-	if _, err := f.e.Ingest(context.Background(), "job", core.StateOperational, "first"); err != nil {
+	if _, err := f.e.Ingest(context.Background(), "job", core.StateOperational, "first", nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.clk.set(time.Now().UTC())
@@ -364,7 +364,7 @@ func TestSweepRestartReseeds(t *testing.T) {
 	if n := len(f.rec.events()); n != 1 {
 		t.Fatalf("restart re-announced: %d events", n)
 	}
-	if _, err := f.e.Ingest(ctx, "job", core.StateOperational, "back"); err != nil {
+	if _, err := f.e.Ingest(ctx, "job", core.StateOperational, "back", nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.clk.set(time.Now().UTC())

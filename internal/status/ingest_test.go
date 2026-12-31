@@ -3,6 +3,7 @@ package status
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func TestIngestRecordsCheckWithServerTime(t *testing.T) {
 	}
 
 	before := time.Now().UTC().Add(-time.Second)
-	check, err := e.Ingest(ctx, "job.nightly", core.StateDegraded, "slow")
+	check, err := e.Ingest(ctx, "job.nightly", core.StateDegraded, "slow", nil, "")
 	if err != nil {
 		t.Fatalf("Ingest: %v", err)
 	}
@@ -42,17 +43,17 @@ func TestIngestValidation(t *testing.T) {
 	_ = e.CreateComponent(ctx, core.Component{Key: "a"})
 
 	for _, state := range []core.HealthState{-1, 4, 99} {
-		if _, err := e.Ingest(ctx, "a", state, ""); !errors.Is(err, ErrInvalidIngest) {
+		if _, err := e.Ingest(ctx, "a", state, "", nil, ""); !errors.Is(err, ErrInvalidIngest) {
 			t.Errorf("state %d: err = %v, want ErrInvalidIngest", state, err)
 		}
 	}
-	if _, err := e.Ingest(ctx, "a", core.StateDown, strings.Repeat("x", MaxIngestMessage+1)); !errors.Is(err, ErrInvalidIngest) {
+	if _, err := e.Ingest(ctx, "a", core.StateDown, strings.Repeat("x", MaxIngestMessage+1), nil, ""); !errors.Is(err, ErrInvalidIngest) {
 		t.Errorf("long message: err = %v", err)
 	}
-	if _, err := e.Ingest(ctx, "a", core.StateDown, strings.Repeat("x", MaxIngestMessage)); err != nil {
+	if _, err := e.Ingest(ctx, "a", core.StateDown, strings.Repeat("x", MaxIngestMessage), nil, ""); err != nil {
 		t.Errorf("max-length message rejected: %v", err)
 	}
-	if _, err := e.Ingest(ctx, "missing", core.StateDown, ""); !errors.Is(err, core.ErrNotFound) {
+	if _, err := e.Ingest(ctx, "missing", core.StateDown, "", nil, ""); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("missing component: err = %v, want ErrNotFound", err)
 	}
 	if st.recordCount() != 1 {
@@ -70,7 +71,7 @@ func TestIngestEmitsSameEventsAsRun(t *testing.T) {
 
 	steps := []core.HealthState{core.StateOperational, core.StateDown, core.StateDown, core.StateOperational, core.StateDegraded}
 	for _, s := range steps {
-		if _, err := e.Ingest(ctx, "api", s, ""); err != nil {
+		if _, err := e.Ingest(ctx, "api", s, "", nil, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -100,7 +101,63 @@ func TestIngestReportsStoreFailure(t *testing.T) {
 	if err := e.CreateComponent(ctx, core.Component{Key: "a"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Ingest(ctx, "a", core.StateDown, ""); err == nil {
+	if _, err := e.Ingest(ctx, "a", core.StateDown, "", nil, ""); err == nil {
 		t.Fatal("Ingest succeeded although the result was not stored")
+	}
+}
+
+func TestIngestStoresValuesAndUnit(t *testing.T) {
+	st := newFakeStore()
+	e := New(st, st)
+	ctx := context.Background()
+	if err := e.CreateComponent(ctx, core.Component{Key: "q", Provider: "push", Config: map[string]string{"stale_after": "1h"}}); err != nil {
+		t.Fatal(err)
+	}
+	vals := map[string]float64{"depth": 12, "ratio": 0.1}
+	check, err := e.Ingest(ctx, "q", core.StateOperational, "", vals, "jobs")
+	if err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	if check.Unit != "jobs" || check.Values["depth"] != 12 || check.Values["ratio"] != 0.1 {
+		t.Fatalf("returned check = %+v", check)
+	}
+	latest, err := st.LatestCheck(ctx, "q")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.Unit != "jobs" || len(latest.Values) != 2 || latest.Values["depth"] != 12 {
+		t.Fatalf("recorded check = %+v", latest)
+	}
+}
+
+func TestIngestRejectsInvalidValues(t *testing.T) {
+	st := newFakeStore()
+	e := New(st, st)
+	ctx := context.Background()
+	if err := e.CreateComponent(ctx, core.Component{Key: "q"}); err != nil {
+		t.Fatal(err)
+	}
+	seventeen := map[string]float64{}
+	for i := 0; i < 17; i++ {
+		seventeen["v"+strings.Repeat("a", i)] = 1
+	}
+	cases := map[string]struct {
+		values map[string]float64
+		unit   string
+	}{
+		"17 values":           {seventeen, ""},
+		"bad name":            {map[string]float64{"Bad.Name": 1}, ""},
+		"NaN":                 {map[string]float64{"a": math.NaN()}, ""},
+		"Inf":                 {map[string]float64{"a": math.Inf(1)}, ""},
+		"long unit":           {map[string]float64{"a": 1}, strings.Repeat("u", 17)},
+		"unit without values": {nil, "ms"},
+	}
+	for name, tc := range cases {
+		if _, err := e.Ingest(ctx, "q", core.StateOperational, "", tc.values, tc.unit); !errors.Is(err, ErrInvalidIngest) {
+			t.Errorf("%s: err = %v, want ErrInvalidIngest", name, err)
+		}
+	}
+	if n := st.recordCount(); n != 0 {
+		t.Fatalf("recorded %d checks after invalid pushes, want 0", n)
 	}
 }

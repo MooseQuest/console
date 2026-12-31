@@ -23,7 +23,7 @@ It ships with two ways to get an app set up:
 - **Human mode** — an interactive wizard walks you through what to monitor and which flags to create.
 - **AI-Assisted mode** — describe your app in a sentence and an LLM (Claude by default) drafts the plan for you.
 
-> Status: **v0.9.0**. The core engine, API, dashboard, CLI, onboarding, and an MCP server are working and tested, and Console ships as a multi-arch container image. Interfaces may still change before v1.
+> Status: **v0.10.0**. The core engine, API, dashboard, CLI, onboarding, and an MCP server are working and tested, and Console ships as a multi-arch container image. Interfaces may still change before v1.
 
 ## Why Console
 
@@ -61,17 +61,17 @@ zero plugins and zero config (embedded SQLite + the `http` status provider).
 
 ```bash
 # macOS / Linux (pick your os/arch: darwin|linux, arm64|amd64)
-curl -sSLO https://github.com/MooseQuest/console/releases/download/v0.9.0/console_v0.9.0_darwin_arm64.tar.gz
-curl -sSLO https://github.com/MooseQuest/console/releases/download/v0.9.0/SHA256SUMS.txt
+curl -sSLO https://github.com/MooseQuest/console/releases/download/v0.10.0/console_v0.10.0_darwin_arm64.tar.gz
+curl -sSLO https://github.com/MooseQuest/console/releases/download/v0.10.0/SHA256SUMS.txt
 shasum -a 256 -c SHA256SUMS.txt --ignore-missing   # verify integrity
-tar xzf console_v0.9.0_darwin_arm64.tar.gz && cd console_v0.9.0_darwin_arm64
+tar xzf console_v0.10.0_darwin_arm64.tar.gz && cd console_v0.10.0_darwin_arm64
 ./console serve                                     # http://127.0.0.1:8080
 ```
 
 > **macOS:** downloaded binaries are quarantined by Gatekeeper. Clear it with
 > `xattr -dr com.apple.quarantine ./console` (the binaries are not yet notarized).
 
-**Windows (PowerShell):** download `console_v0.9.0_windows_amd64.zip` from the release,
+**Windows (PowerShell):** download `console_v0.10.0_windows_amd64.zip` from the release,
 verify against `SHA256SUMS.txt`, expand it, then run `.\console.exe serve`.
 
 **From source** (needs Go 1.26.12+): `make build` (see [Quickstart](#quickstart)).

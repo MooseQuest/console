@@ -678,7 +678,11 @@ stored one (or equal, for a session already `gone`); both are `200` so a
 collector acknowledges them. A stale record is dropped whole, so it never
 changes `started_at` or any other field. `applied` carries `checked_at`, the
 server time of the write. Console restarts clear the `seq` marks; the store's
-`last_event_at` guard still rejects older records. A `seq` far ahead of the
+`last_event_at` guard still rejects older records. The mark table holds at most
+65,536 sessions and drops the least recently used one when full (and any idle
+over 48 hours); a session whose mark was evicted can have one replayed old
+`seq` applied once, and the store's conditional upsert on `last_event_at` makes
+that a no-op for stale data. A `seq` far ahead of the
 real sequence makes later records of that one session come back `duplicate`
 until Console restarts.
 
@@ -687,8 +691,16 @@ Neither the response, the logs nor the metrics carry a `name`, `repo`,
 the record's index only, and a store failure is logged with the record index and
 no error text. `console_ingest_records_total{outcome}` counts session records
 like any other, and `console_ingest_session_noop_total{reason="seq"|"stale"}`
-counts the no-ops. A maximum-size session record is under 2 KiB, inside the
-per-record body budget.
+counts the no-ops.
+
+Record size. A maximum-size session record is about 1.5 KiB when the encoder
+leaves `<`, `>` and `&` alone, but an encoder that HTML-escapes them (Go's
+default `json.Marshal` writes each as a six-byte `\u003c`-style sequence) can
+produce 2,877 bytes for one record with those characters filling `name`,
+`repo` and `worktree`. The body cap is aggregate (4 KiB plus 2 KiB per allowed
+record), so a single record is never rejected for size, but a batch of 100 such
+records is about 287,813 bytes and gets `413`. Clients should size batches by
+the encoded bytes they will send, not by record count.
 
 ### Ingest allow-lists
 

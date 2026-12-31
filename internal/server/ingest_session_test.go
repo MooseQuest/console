@@ -884,18 +884,81 @@ func TestSessionSeqsReserveRollbackSweep(t *testing.T) {
 		t.Error("stale rollback clobbered a newer mark")
 	}
 
-	// Sweep: above the threshold, idle entries are dropped, fresh ones stay.
+	// Idle sweep: entries untouched for over 48 h go on the next reserve.
 	q = newSessionSeqs()
 	old := now.Add(-49 * time.Hour)
-	for i := 0; i < sessionSeqSweepAbove; i++ {
+	for i := 0; i < 100; i++ {
 		q.reserve("m", fmt.Sprintf("old-%d", i), 1, old)
 	}
 	q.reserve("m", "fresh", 1, now)
-	if len(q.m) > 2 {
-		t.Errorf("table not swept: %d entries", len(q.m))
+	if len(q.m) != 1 || q.lru.Len() != 1 {
+		t.Errorf("idle entries not swept: %d entries", len(q.m))
 	}
 	if ok, _ := q.reserve("m", "fresh", 1, now); ok {
 		t.Error("fresh entry swept")
+	}
+}
+
+func TestSessionSeqsBoundedUnderChurn(t *testing.T) {
+	q := newSessionSeqs()
+	now := time.Now()
+	n := sessionSeqMax*2 + 1000
+	start := time.Now()
+	for i := 0; i < n; i++ {
+		q.reserve("m", fmt.Sprintf("s-%d", i), 1, now)
+		if len(q.m) > sessionSeqMax {
+			t.Fatalf("table grew to %d, cap %d", len(q.m), sessionSeqMax)
+		}
+	}
+	el := time.Since(start)
+	if len(q.m) != sessionSeqMax || q.lru.Len() != sessionSeqMax {
+		t.Errorf("size = %d/%d, want %d", len(q.m), q.lru.Len(), sessionSeqMax)
+	}
+	// The old per-insert scan cost about 1 ms at 100k entries; allow 50 us.
+	if per := el / time.Duration(n); per > 50*time.Microsecond {
+		t.Errorf("%v per insert, want well under 50us", per)
+	}
+	// LRU: the newest entries survive, the oldest were evicted.
+	if ok, _ := q.reserve("m", fmt.Sprintf("s-%d", n-1), 1, now); ok {
+		t.Error("newest entry evicted")
+	}
+	if ok, _ := q.reserve("m", "s-0", 1, now); !ok {
+		t.Error("oldest entry survived past the cap")
+	}
+	// A touched entry is not the eviction victim.
+	q = newSessionSeqs()
+	q.reserve("m", "keep", 1, now)
+	for i := 0; i < sessionSeqMax-1; i++ {
+		q.reserve("m", fmt.Sprintf("f-%d", i), 1, now)
+	}
+	q.reserve("m", "keep", 1, now) // duplicate touch
+	q.reserve("m", "overflow", 1, now)
+	if ok, _ := q.reserve("m", "keep", 1, now); ok {
+		t.Error("recently used entry evicted")
+	}
+	// Rollback of an evicted reservation does not disturb the table.
+	q = newSessionSeqs()
+	_, rb := q.reserve("m", "gone", 1, now)
+	for i := 0; i < sessionSeqMax; i++ {
+		q.reserve("m", fmt.Sprintf("x-%d", i), 1, now)
+	}
+	rb()
+	if len(q.m) != sessionSeqMax || q.lru.Len() != sessionSeqMax {
+		t.Errorf("rollback of evicted entry changed size: %d/%d", len(q.m), q.lru.Len())
+	}
+}
+
+func BenchmarkSessionSeqsReserveNew(b *testing.B) {
+	q := newSessionSeqs()
+	now := time.Now()
+	ids := make([]string, b.N)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("s-%d", i)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		q.reserve("m", ids[i], 1, now)
 	}
 }
 

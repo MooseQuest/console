@@ -6,6 +6,8 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
 > **Upgrade note: agent sessions are now pruned.** After you upgrade, an existing
 > install running the built-in SQLite store **deletes agent sessions older than
 > 30 days** (`CONSOLE_SESSION_RETENTION_DAYS`, default `30`), once their usage

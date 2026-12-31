@@ -32,7 +32,7 @@ func setup(t *testing.T) (*Store, context.Context) {
 	}
 	t.Cleanup(func() { st.Close() })
 
-	if _, err := st.db.ExecContext(ctx, `TRUNCATE checks, components, flags, agent_sessions RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := st.db.ExecContext(ctx, `TRUNCATE checks, components, flags, agent_sessions, agent_session_daily RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	return st, ctx

@@ -6,6 +6,23 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
+> **Upgrade note: agent sessions are now pruned.** After you upgrade, an existing
+> install running the built-in SQLite store **deletes agent sessions older than
+> 30 days** (`CONSOLE_SESSION_RETENTION_DAYS`, default `30`), once their usage
+> has been summarized into daily rollups (`CONSOLE_SESSION_ROLLUP_RETENTION_DAYS`,
+> default `365`). Deleted session rows cannot be recovered, so back up
+> `console.db` first if you want them. The first pass runs one hour after
+> `console serve` starts, never at boot, and then hourly. Neither variable
+> accepts `0`: startup stops with an error naming the variable. A session that a
+> collector still reports is kept even when its last event is old.
+>
+> - To preview, run `console sessions prune --dry-run`. It prints counts and
+>   writes nothing.
+> - A session counts toward the server-local day of its `last_event_at` (the
+>   process time zone, `TZ`). See [sessions](docs/sessions.md#retention-and-daily-rollups).
+> - Stores behind a plugin (including `console-plugin-postgres`) have no session
+>   support: nothing runs and nothing is logged there.
+
 > **Upgrade note: check history is now pruned.** After you upgrade, an existing
 > install running the built-in SQLite store **deletes checks older than 30
 > days** (`CONSOLE_CHECK_RETENTION_DAYS`, default `30`). Deleted rows cannot be
@@ -69,6 +86,19 @@ agent_sessions` is optional).
   (`200`, no polling), and a store read failure is a `500` with fixed text.
   Session text is escaped, and it never reaches a log, a metric, the page
   title, an id or a URL. See [sessions](docs/sessions.md#sessions-page).
+- Session retention and daily rollups. A new table, `agent_session_daily`, keeps
+  one row per machine, local day and cost source (session count, summed
+  estimated cost, four token counters; no names). `console serve` runs
+  `MaintainSessions` hourly: it rolls up every day inside or leaving the window,
+  then deletes sessions whose `last_event_at` and `updated_at` are both before a
+  whole-local-day cutoff, in batches. New `console sessions prune
+  [--older-than 30d] [--dry-run]` and `console sessions rollup [--day
+  YYYY-MM-DD]`. New variables `CONSOLE_SESSION_RETENTION_DAYS` (default `30`)
+  and `CONSOLE_SESSION_ROLLUP_RETENTION_DAYS` (default `365`), both `1` to
+  `36500`. Logs counts only. Existing SQLite and Postgres databases gain the
+  table and one index on first start (additive, `CREATE TABLE IF NOT EXISTS`);
+  older binaries never reference it, so rolling back needs no data change, but
+  keep the table because after a prune it holds the only copy of old totals.
 - Per-machine attention rollup. Console keeps one derived push component per
   machine, `claude.<machine>.attention`, `degraded` while a session is
   `needs_you` or `failed` within the last 15 minutes (message such as `2 need

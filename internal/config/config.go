@@ -79,6 +79,16 @@ type Config struct {
 	// CheckMaxRowsPerComponent is CONSOLE_CHECK_MAX_ROWS_PER_COMPONENT: when
 	// above 0, `serve` also trims each component to its newest N checks.
 	CheckMaxRowsPerComponent int
+	// SessionRetentionDays is CONSOLE_SESSION_RETENTION_DAYS: how many whole
+	// days of per-session rows `serve` keeps (default 30, 1 to 36500; 0 is
+	// rejected because sessions are rolled up before they are deleted). A
+	// Config built by hand has 0, read as the default through
+	// EffectiveSessionRetentionDays.
+	SessionRetentionDays int
+	// SessionRollupRetentionDays is CONSOLE_SESSION_ROLLUP_RETENTION_DAYS: how
+	// many days of daily rollups to keep (default 365, 1 to 36500, at least
+	// SessionRetentionDays).
+	SessionRollupRetentionDays int
 	// StaleSweepInterval is CONSOLE_STALE_SWEEP_INTERVAL: how often `serve`
 	// checks push components for staleness and notifies. It is also the startup
 	// grace period. 0 turns the sweeper off (run it on exactly one replica).
@@ -103,13 +113,14 @@ type Config struct {
 	// default: derived checks emit nothing and the stale sweeper skips them.
 	AttentionNotify bool
 
-	sparklineErr      error // CONSOLE_STATUS_SPARKLINE_POINTS error from FromEnv, reported by Validate
-	statusRefreshErr  error // CONSOLE_STATUS_REFRESH error from FromEnv, reported by Validate
-	staleSweepErr     error // CONSOLE_STALE_SWEEP_INTERVAL error from FromEnv, reported by Validate
-	ingestErr         error // CONSOLE_INGEST_MAX_BATCH error from FromEnv, reported by Validate
-	authErr           error // token-source error from FromEnv, reported by Validate
-	checkRetentionErr error // CONSOLE_CHECK_* retention error from FromEnv, reported by Validate
-	retentionErr      error // CONSOLE_AUDIT_RETENTION_DAYS error from FromEnv, reported by Validate
+	sparklineErr        error // CONSOLE_STATUS_SPARKLINE_POINTS error from FromEnv, reported by Validate
+	statusRefreshErr    error // CONSOLE_STATUS_REFRESH error from FromEnv, reported by Validate
+	staleSweepErr       error // CONSOLE_STALE_SWEEP_INTERVAL error from FromEnv, reported by Validate
+	ingestErr           error // CONSOLE_INGEST_MAX_BATCH error from FromEnv, reported by Validate
+	authErr             error // token-source error from FromEnv, reported by Validate
+	sessionRetentionErr error // CONSOLE_SESSION_* retention error from FromEnv, reported by Validate
+	checkRetentionErr   error // CONSOLE_CHECK_* retention error from FromEnv, reported by Validate
+	retentionErr        error // CONSOLE_AUDIT_RETENTION_DAYS error from FromEnv, reported by Validate
 }
 
 // Log formats accepted by Config.LogFormat.
@@ -130,6 +141,9 @@ func (c Config) Validate() error {
 		return c.ingestErr
 	}
 	if err := c.validateCheckRetention(); err != nil {
+		return err
+	}
+	if err := c.validateSessionRetention(); err != nil {
 		return err
 	}
 	if c.AuditRetentionDays < 0 || c.AuditRetentionDays > MaxAuditRetentionDays {
@@ -163,11 +177,13 @@ func Default() Config {
 
 		CookieSecure: CookieSecureAuto,
 
-		AuditRetentionDays: DefaultAuditRetentionDays,
-		IngestMaxBatch:     DefaultIngestMaxBatch,
-		CheckRetentionDays: DefaultCheckRetentionDays,
-		StaleSweepInterval: DefaultStaleSweepInterval,
-		StatusRefresh:      DefaultStatusRefresh,
+		AuditRetentionDays:         DefaultAuditRetentionDays,
+		IngestMaxBatch:             DefaultIngestMaxBatch,
+		CheckRetentionDays:         DefaultCheckRetentionDays,
+		SessionRetentionDays:       DefaultSessionRetentionDays,
+		SessionRollupRetentionDays: DefaultSessionRollupRetentionDays,
+		StaleSweepInterval:         DefaultStaleSweepInterval,
+		StatusRefresh:              DefaultStatusRefresh,
 
 		StatusSparklinePoints: DefaultStatusSparklinePoints,
 	}
@@ -234,6 +250,7 @@ func FromEnv() Config {
 	c.loadRetention()
 	c.loadIngest()
 	c.loadCheckRetention()
+	c.loadSessionRetention()
 	c.loadStaleSweep()
 	c.loadStatusRefresh()
 	c.loadStatusSparklinePoints()

@@ -75,14 +75,24 @@ anything else stops startup with an error that names the variable.
   down, the server hangs), an `Updates have stopped` notice appears after about
   2.5 refresh intervals without a successful poll and disappears when polling
   resumes. Both are announced to screen readers.
-- **Focus and scroll.** The list is replaced in place; keyboard focus on a
-  Check now button, the scroll position and the sideways scroll on a narrow
-  screen are kept. Selected text inside the list is not kept; set
-  `CONSOLE_STATUS_REFRESH=off` if you need that.
+- **Focus and scroll.** The list is replaced in place; the scroll position and
+  the sideways scroll on a narrow screen are kept. Keyboard focus on a Check now
+  button is kept too (checked in Chromium and WebKit; Firefox was not tested).
+  Chromium keeps the focused button through the swap, so nothing happens and a
+  screen reader says nothing. WebKit cannot move the button without dropping
+  focus, so a small script (`/static/status-live.js`, same origin, no inline
+  script) puts focus back on the same button after each swap, but only if focus
+  was lost and nothing else has it. Because that is a real focus event, a screen
+  reader on WebKit may announce the button again on every refresh; a longer
+  `CONSOLE_STATUS_REFRESH` makes that rarer. Without the script (blocked or
+  failed to load) WebKit drops focus on each refresh. Selected text inside the
+  list is not kept; set `CONSOLE_STATUS_REFRESH=off` if you need that.
 - **Check now and the poll share one slot.** While a Check now is running no
-  poll starts, and a second click on any Check now button is ignored until the
-  first finishes. A click that lands during a poll (a few milliseconds when
-  cached) is ignored; press it again.
+  poll starts, and a further press on any Check now button is ignored until the
+  first finishes (repeated Enter sends one check). A press that lands while a
+  poll is in flight is not lost: it waits for the poll and then runs, so the
+  check starts right after the poll finishes. Pressing two different buttons
+  during the same poll runs only the last one.
 - **Hidden tabs are not paused.** htmx cannot pause a poll declaratively, and
   Console does not use script evaluation. Browsers already slow timers in
   background tabs, every poll is served from the 5 second cache, and the

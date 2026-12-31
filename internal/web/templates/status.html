@@ -12,6 +12,7 @@
       {{template "status-fragment" .}}
     </div>
   </section>
+  <script src="/static/status-live.js" defer></script>
 {{end}}
 
 {{/* status-fragment is the inner HTML of #component-groups. The full page and
@@ -88,7 +89,8 @@
             hx-target="closest section.group"
             hx-swap="outerHTML"
             hx-preserve="true"
-            hx-sync="closest #component-groups:drop">Check now<span class="sr-only"> {{.Key}}</span></button>{{end}}
+            hx-sync="closest #component-groups:queue last"
+            data-check-now>Check now<span class="sr-only"> {{.Key}}</span></button>{{end}}
   </td>
 </tr>
 {{end}}

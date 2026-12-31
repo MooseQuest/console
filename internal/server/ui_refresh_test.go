@@ -465,8 +465,10 @@ func TestPageRefreshWiring(t *testing.T) {
 		`hx-swap="innerHTML"`,
 		`hx-sync="this:drop"`,
 		`<div id="refresh-alert" class="refresh-alert" role="status" aria-atomic="true"></div>`,
-		`hx-sync="closest #component-groups:drop"`,
+		`hx-sync="closest #component-groups:queue last"`,
 		`hx-preserve="true"`,
+		`data-check-now`,
+		`<script src="/static/status-live.js" defer></script>`,
 		`<noscript><p class="refresh-note">JavaScript is off, so this page does not refresh itself. <a href="/status">Reload</a></p></noscript>`,
 		`lost-75`,
 		`role="alert"`,
@@ -502,7 +504,7 @@ func TestPageRefreshWiring(t *testing.T) {
 			t.Errorf("refresh off: page still has %q", bad)
 		}
 	}
-	for _, want := range []string{`id="refresh-alert"`, `<noscript>`, `hx-sync="closest #component-groups:drop"`, `class="refresh-note"`, `id="component-groups"`} {
+	for _, want := range []string{`id="refresh-alert"`, `<noscript>`, `hx-sync="closest #component-groups:queue last"`, `class="refresh-note"`, `id="component-groups"`} {
 		if !strings.Contains(off, want) {
 			t.Errorf("refresh off: page lost %q", want)
 		}
@@ -623,5 +625,23 @@ func TestLostClassesHaveCSS(t *testing.T) {
 		if !strings.Contains(css, want) {
 			t.Errorf("console.css lacks %q", want)
 		}
+	}
+}
+
+// The focus and single-flight helper is a same-origin static file, so the CSP
+// (script-src 'self') stays as it is, and it is served like htmx.
+func TestStatusLiveScriptServed(t *testing.T) {
+	e := newRefreshEnv(t, 30*time.Second)
+	resp, body := e.get(t, "/static/status-live.js", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status-live.js: %d", resp.StatusCode)
+	}
+	for _, want := range []string{"htmx:beforeSwap", "htmx:afterSettle", "htmx:confirm", "preventScroll"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("status-live.js lost %q", want)
+		}
+	}
+	if strings.Contains(body, "eval(") || strings.Contains(body, "innerHTML") {
+		t.Error("status-live.js must not use eval or innerHTML")
 	}
 }

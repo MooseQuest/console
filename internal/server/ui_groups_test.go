@@ -141,7 +141,7 @@ func TestCheckNowReturnsSection(t *testing.T) {
 		{Key: "other", Provider: "push", Config: pushCfg, Group: "Zed"},
 	})
 	body := readAll(t, do(t, http.MethodPost, srv.URL+"/status/web/check", nil))
-	for _, want := range []string{`<section class="group" id="group-edge"`, `id="component-web"`, `id="component-cdn"`, `id="check-web"`, `hx-target="closest section.group"`, `hx-sync="closest #component-groups:drop"`, `hx-preserve="true"`, `<span class="sr-only"> web</span>`, "group-summary"} {
+	for _, want := range []string{`<section class="group" id="group-edge"`, `id="component-web"`, `id="component-cdn"`, `id="check-web"`, `hx-target="closest section.group"`, `hx-sync="closest #component-groups:queue last"`, `hx-preserve="true"`, `<span class="sr-only"> web</span>`, "group-summary"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in:\n%s", want, body)
 		}

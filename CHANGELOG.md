@@ -54,8 +54,11 @@ and `observed_at`; one that is not rebuilt silently drops them.
   every write made through the process. The page shows an `Updated` time, a
   banner when Console answers a refresh with an error, and an `Updates have
   stopped` notice when no answer arrives. Check now and the poll now share one
-  in-flight slot (one Check now at a time page-wide), and the sideways scroll
-  on narrow screens moved from each section to the whole list. See
+  in-flight slot (one Check now at a time page-wide; a press during a poll
+  waits and runs right after it), a small same-origin script
+  (`/static/status-live.js`) keeps keyboard focus on a Check now button across
+  refreshes in WebKit, and the sideways scroll on narrow screens moved from
+  each section to the whole list. See
   [status](docs/status.md#auto-refresh).
 - Check history. `GET /api/components/{key}/checks?since=&limit=` (`read`
   scope) returns a component's stored checks newest first, with `values`,

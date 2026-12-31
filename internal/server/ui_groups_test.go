@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/moosequest/console/internal/core"
 )
@@ -22,7 +23,10 @@ var sectionID = regexp.MustCompile(`<section class="group" id="(group-[^"]*)"`)
 var rowID = regexp.MustCompile(`<tr id="component-([^"]*)"`)
 
 func TestStatusPageGroupOrder(t *testing.T) {
-	srv, _ := newTestServer(t)
+	srv, a := newTestServer(t)
+	// The page carries an "Updated" time; pin the clock so two renders match.
+	fixed := time.Date(2026, 12, 31, 7, 42, 59, 0, time.UTC)
+	a.Status.SetClock(func() time.Time { return fixed })
 	push := func(key, group string) core.Component {
 		return core.Component{Key: key, Provider: "push", Group: group, Config: pushCfg}
 	}
@@ -137,7 +141,7 @@ func TestCheckNowReturnsSection(t *testing.T) {
 		{Key: "other", Provider: "push", Config: pushCfg, Group: "Zed"},
 	})
 	body := readAll(t, do(t, http.MethodPost, srv.URL+"/status/web/check", nil))
-	for _, want := range []string{`<section class="group" id="group-edge"`, `id="component-web"`, `id="component-cdn"`, `id="check-web"`, `hx-target="closest section.group"`, `hx-sync="this:drop"`, `<span class="sr-only"> web</span>`, "group-summary"} {
+	for _, want := range []string{`<section class="group" id="group-edge"`, `id="component-web"`, `id="component-cdn"`, `id="check-web"`, `hx-target="closest section.group"`, `hx-sync="closest #component-groups:queue last"`, `hx-preserve="true"`, `<span class="sr-only"> web</span>`, "group-summary"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in:\n%s", want, body)
 		}

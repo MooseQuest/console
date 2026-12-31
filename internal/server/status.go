@@ -37,7 +37,9 @@ func (s *Server) handleCreateComponent(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "invalid component JSON")
 		return
 	}
-	if err := s.app.Status.CreateComponent(r.Context(), c); err != nil {
+	err := s.app.Status.CreateComponent(r.Context(), c)
+	s.invalidateStatus()
+	if err != nil {
 		writeError(w, err)
 		return
 	}
@@ -62,7 +64,9 @@ func (s *Server) handleUpdateComponent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Key = r.PathValue("key")
-	if err := s.app.Status.UpdateComponent(r.Context(), c); err != nil {
+	err := s.app.Status.UpdateComponent(r.Context(), c)
+	s.invalidateStatus()
+	if err != nil {
 		writeError(w, err)
 		return
 	}
@@ -71,7 +75,9 @@ func (s *Server) handleUpdateComponent(w http.ResponseWriter, r *http.Request) {
 
 // handleDeleteComponent removes a component and returns 204.
 func (s *Server) handleDeleteComponent(w http.ResponseWriter, r *http.Request) {
-	if err := s.app.Status.DeleteComponent(r.Context(), r.PathValue("key")); err != nil {
+	err := s.app.Status.DeleteComponent(r.Context(), r.PathValue("key"))
+	s.invalidateStatus()
+	if err != nil {
 		writeError(w, err)
 		return
 	}
@@ -86,6 +92,7 @@ func (s *Server) handleCheckComponent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	check := s.app.Status.Run(r.Context(), comp)
+	s.invalidateStatus()
 	writeJSON(w, http.StatusOK, check)
 }
 
@@ -131,6 +138,7 @@ func (s *Server) handlePushResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	check, err := s.app.Status.Ingest(r.Context(), r.PathValue("key"), core.HealthState(*req.State), req.Message, req.Values, req.Unit)
+	s.invalidateStatus()
 	if err != nil {
 		if errors.Is(err, status.ErrInvalidIngest) {
 			badRequest(w, err.Error())

@@ -53,6 +53,19 @@ never reference it, so rolling back needs no data change (`DROP TABLE
 agent_sessions` is optional).
 
 ### Added
+- Status page auto-refresh. The page now refreshes its component list every
+  `CONSOLE_STATUS_REFRESH` (default `30s`; `0` or `off` disables it; otherwise
+  `5s` to `1h`) from the new `GET /status/fragment` (`read` scope), which shares
+  one render for 5 seconds between viewers (`ETag`, `304`) and drops it after
+  every write made through the process. The page shows an `Updated` time, a
+  banner when Console answers a refresh with an error, and an `Updates have
+  stopped` notice when no answer arrives. Check now and the poll now share one
+  in-flight slot (one Check now at a time page-wide; a press during a poll
+  waits and runs right after it), a small same-origin script
+  (`/static/status-live.js`) keeps keyboard focus on a Check now button across
+  refreshes in WebKit, and the sideways scroll on narrow screens moved from
+  each section to the whole list. See
+  [status](docs/status.md#auto-refresh).
 - Session records on `POST /api/ingest`. A new record `kind` of `session` reports
   a coding-agent session (flat, strictly decoded, no prompt, path or email) and
   is written with `UpsertSession`. A session is not a component: it needs no
@@ -63,7 +76,7 @@ agent_sessions` is optional).
   plugin). New metric `console_ingest_session_noop_total{reason}`; no session
   value is ever logged, echoed or used as a label. The unknown-kind error now
   reads `supported: result, session`. See [the ingest docs](docs/api.md#session-records).
-- Agent sessions store (groundwork; nothing writes to it yet). A new
+- Agent sessions store, written by session records on `POST /api/ingest`. A new
   `agent_sessions` table keyed by `(machine, session_id)` holds coding-agent
   session state, usage counters and an optional `cost_source`, behind a new
   optional `store.SessionStore` (`UpsertSession`, `ListSessions`) and

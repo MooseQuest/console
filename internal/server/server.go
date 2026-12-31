@@ -47,6 +47,8 @@ type Server struct {
 	// patterns records every pattern registered on the mux, so tests can
 	// assert each has an entry in routeScopes.
 	patterns []string
+	// frag is the shared Status fragment cache (see status_fragment.go).
+	frag fragmentCache
 }
 
 // New builds a Server over a. It parses the embedded dashboard templates and
@@ -124,6 +126,7 @@ func (s *Server) Routes() {
 	s.handleFunc("POST /keys/{id}/revoke", s.handleKeysRevoke)
 	s.handleFunc("GET /keys/audit", s.handleKeysAudit)
 	s.handleFunc("GET /status", s.handleStatusPage)
+	s.handleFunc("GET /status/fragment", s.handleStatusFragment)
 	s.handleFunc("POST /status/{key}/check", s.handleCheckComponentUI)
 
 	// Static assets (CSS, vendored JS).

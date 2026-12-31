@@ -384,6 +384,7 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	results := make([]ingestResult, 0, n)
 	for i, rc := range recs {
 		appliedAt, applied, err := rc.Apply(r.Context(), deps)
+		s.invalidateStatus()
 		if err != nil {
 			if _, redact := rc.(redactedStoreError); redact {
 				s.log.Error("ingest store error", "index", i, "class", "store", "request_id", RequestID(r.Context()))

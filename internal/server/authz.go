@@ -48,6 +48,7 @@ var routeScopes = map[string]scopeRule{
 	"GET /{$}":                         need(auth.Read),
 	"GET /flags":                       need(auth.Read),
 	"GET /status":                      need(auth.Read),
+	"GET /status/fragment":             need(auth.Read),
 	"GET /metrics":                     need(auth.Read),
 
 	// ingest: the only route an ingest-scope key reaches. write and admin keys

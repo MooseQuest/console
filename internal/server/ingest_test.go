@@ -67,7 +67,7 @@ func newIngestEnv(t *testing.T, cfg config.Config, authz func(context.Context, a
 	e := &ingestEnv{checks: &countingChecks{Store: st}, logs: &bytes.Buffer{}, rec: obs.NewMemory()}
 	cfg.Metrics = true
 	a := &app.App{
-		Obs: e.rec, Config: cfg, Store: st,
+		Obs: e.rec, Config: cfg, Store: st, History: st,
 		Flags:  flags.New(st),
 		Status: status.New(st, e.checks),
 	}

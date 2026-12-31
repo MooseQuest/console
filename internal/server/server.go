@@ -90,6 +90,7 @@ func (s *Server) Routes() {
 	s.handleFunc("GET /api/components", s.handleListComponents)
 	s.handleFunc("POST /api/components", s.handleCreateComponent)
 	s.handleFunc("GET /api/components/{key}", s.handleGetComponent)
+	s.handleFunc("GET /api/components/{key}/checks", s.handleListChecks)
 	s.handleFunc("PUT /api/components/{key}", s.handleUpdateComponent)
 	s.handleFunc("DELETE /api/components/{key}", s.handleDeleteComponent)
 	s.handleFunc("POST /api/components/{key}/check", s.handleCheckComponent)

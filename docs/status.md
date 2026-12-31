@@ -247,6 +247,49 @@ There are four health states. Their ordering matters for aggregation:
 The dashboard renders these as colored dots: green (operational), amber
 (degraded), red (down), gray (unknown).
 
+## Check history and retention
+
+Every check is stored. `GET /api/components/{key}/checks` returns a component's
+history newest first (see the [API reference](api.md#get-apicomponentskeychecks)),
+and a check pushed through `POST /api/ingest` can carry a collector's
+`observed_at` beside the server-clock `checked_at`.
+
+> **Upgrade note.** Retention is on by default. After you upgrade, an existing
+> install running the built-in SQLite store **deletes checks older than 30 days**.
+> Deleted rows cannot be recovered; back up the database first if you want the
+> old history. To keep everything, set `CONSOLE_CHECK_RETENTION_DAYS=0` before
+> starting the new version. To preview, run `console checks prune --dry-run`.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `CONSOLE_CHECK_RETENTION_DAYS` | `30` | Checks with `checked_at` older than this are deleted. `0` keeps everything. Negative, non-numeric or above `36500` stops startup |
+| `CONSOLE_CHECK_MAX_ROWS_PER_COMPONENT` | `0` (off) | Also delete rows beyond the newest N per component. Non-numeric, negative or above `100000000` stops startup |
+
+How pruning behaves:
+
+- **Runs only in `serve`**, once a day. The first pass waits a full 24 hours
+  after startup and never runs at boot, so a restart loop never prunes. Run
+  `console checks prune` to prune sooner.
+- **Never deletes a component's latest check**, however old, so the current
+  state and push staleness are unaffected. Staleness reads `checked_at` only;
+  `observed_at` plays no part.
+- **Batched**: 1000 rows per delete with a short pause between batches, so a
+  large first prune does not hold the database busy. A cancelled or failed
+  pass leaves a consistent database and the next pass continues.
+- **Logs counts only** (`checks pruned deleted=N batches=M`), never row content.
+- **Time is the server clock.** Retention and ordering use `checked_at`, never a
+  collector's `observed_at`.
+- **Built-in SQLite store only.** It supports history and pruning.
+  A store behind a plugin (including `console-plugin-postgres`) has none yet:
+  nothing is pruned and the history route answers `501`.
+
+```bash
+console checks prune --dry-run            # count what the configured retention would delete
+console checks prune                      # delete it
+console checks prune --older-than 7d      # one-off, overrides the config (only the flags you pass apply)
+console checks prune --max-rows 500       # keep the newest 500 per component
+```
+
 ## Snapshot aggregation
 
 A **snapshot** reads the *latest* check per component and aggregates them into
@@ -279,6 +322,7 @@ console status add <key> -url <url> [-name -provider]
 console status check [<key>]      # one component, or all when omitted
 console status snapshot
 console status delete <key>
+console checks prune [--older-than 30d] [--max-rows N] [--dry-run]
 ```
 
 ```bash
@@ -302,6 +346,7 @@ console status delete web
 | `DELETE` | `/api/components/{key}` | Delete a component |
 | `POST` | `/api/components/{key}/check` | Run a check now |
 | `POST` | `/api/components/{key}/result` | Push a result for a component |
+| `GET` | `/api/components/{key}/checks` | Stored check history, newest first (`read`; see [API](api.md#get-apicomponentskeychecks)) |
 | `POST` | `/api/ingest` | Push a batch of results with an `ingest` key (see [API](api.md#post-apiingest)) |
 
 ```bash

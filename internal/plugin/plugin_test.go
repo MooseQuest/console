@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
 
 	"github.com/moosequest/console/internal/core"
+	"github.com/moosequest/console/internal/plugin/proto"
 	"github.com/moosequest/console/internal/store"
 	"github.com/moosequest/console/internal/store/sqlite"
 )
@@ -106,8 +108,9 @@ func TestStorePlugin_ComponentAndCheckRoundTrip(t *testing.T) {
 		t.Fatalf("group/labels did not round-trip: %+v", got)
 	}
 
+	obs := time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC)
 	ck := core.Check{Component: "api", State: core.StateDegraded, Message: "slow", Latency: 1234,
-		Values: map[string]float64{"depth": 3, "ratio": 0.1}, Unit: "jobs"}
+		Values: map[string]float64{"depth": 3, "ratio": 0.1}, Unit: "jobs", ObservedAt: &obs}
 	if err := st.RecordCheck(ctx, ck); err != nil {
 		t.Fatalf("RecordCheck: %v", err)
 	}
@@ -119,8 +122,31 @@ func TestStorePlugin_ComponentAndCheckRoundTrip(t *testing.T) {
 		latest.Unit != "jobs" || len(latest.Values) != 2 || latest.Values["depth"] != 3 || latest.Values["ratio"] != 0.1 {
 		t.Fatalf("check did not round-trip: %+v", latest)
 	}
+	if latest.ObservedAt == nil || !latest.ObservedAt.Equal(obs) {
+		t.Fatalf("observed_at did not round-trip: %v", latest.ObservedAt)
+	}
 
 	if err := st.Ping(ctx); err != nil {
 		t.Errorf("Ping: %v", err)
+	}
+}
+
+// ObservedAt crosses the wire as field 8 (0 means absent). A check built by a
+// peer without the field decodes to nil, so an older store plugin or host is
+// compatible both ways.
+func TestCheckConvertObservedAt(t *testing.T) {
+	at := time.Date(2026, 6, 1, 11, 0, 0, 123, time.UTC)
+	p := checkToProto(core.Check{Component: "api", ObservedAt: &at})
+	if p.ObservedAtUnixNano != at.UnixNano() {
+		t.Fatalf("observed_at_unix_nano = %d, want %d", p.ObservedAtUnixNano, at.UnixNano())
+	}
+	if got := checkFromProto(p); got.ObservedAt == nil || !got.ObservedAt.Equal(at) || got.ObservedAt.Location() != time.UTC {
+		t.Fatalf("round trip = %v", got.ObservedAt)
+	}
+	if p := checkToProto(core.Check{Component: "api"}); p.ObservedAtUnixNano != 0 {
+		t.Errorf("nil ObservedAt encoded as %d, want 0", p.ObservedAtUnixNano)
+	}
+	if got := checkFromProto(&proto.Check{Component: "api", CheckedAtUnixNano: 5}); got.ObservedAt != nil {
+		t.Errorf("a check without field 8 decoded to %v, want nil", got.ObservedAt)
 	}
 }

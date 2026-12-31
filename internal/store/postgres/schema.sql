@@ -39,10 +39,12 @@ CREATE TABLE IF NOT EXISTS checks (
 	latency    BIGINT NOT NULL DEFAULT 0, -- nanoseconds (time.Duration)
 	checked_at TIMESTAMPTZ NOT NULL,
 	vals       JSONB, -- name -> number; NULL when none
-	unit       TEXT NOT NULL DEFAULT ''
+	unit       TEXT NOT NULL DEFAULT '',
+	observed_at TIMESTAMPTZ -- collector-supplied observation time; NULL when not supplied
 );
 ALTER TABLE checks ADD COLUMN IF NOT EXISTS vals JSONB;
 ALTER TABLE checks ADD COLUMN IF NOT EXISTS unit TEXT NOT NULL DEFAULT '';
+ALTER TABLE checks ADD COLUMN IF NOT EXISTS observed_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS checks_component_time
 	ON checks (component, checked_at DESC, id DESC);

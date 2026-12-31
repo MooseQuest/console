@@ -483,8 +483,11 @@ type Check struct {
 	CheckedAtUnixNano int64                  `protobuf:"varint,5,opt,name=checked_at_unix_nano,json=checkedAtUnixNano,proto3" json:"checked_at_unix_nano,omitempty"`
 	Values            map[string]float64     `protobuf:"bytes,6,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"fixed64,2,opt,name=value"`
 	Unit              string                 `protobuf:"bytes,7,opt,name=unit,proto3" json:"unit,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// observed_at_unix_nano is the collector-supplied observation time (UTC,
+	// from POST /api/ingest). 0 means not supplied.
+	ObservedAtUnixNano int64 `protobuf:"varint,8,opt,name=observed_at_unix_nano,json=observedAtUnixNano,proto3" json:"observed_at_unix_nano,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Check) Reset() {
@@ -564,6 +567,13 @@ func (x *Check) GetUnit() string {
 		return x.Unit
 	}
 	return ""
+}
+
+func (x *Check) GetObservedAtUnixNano() int64 {
+	if x != nil {
+		return x.ObservedAtUnixNano
+	}
+	return 0
 }
 
 type CheckList struct {
@@ -657,7 +667,7 @@ const file_proto_store_proto_rawDesc = "" +
 	"\rComponentList\x12<\n" +
 	"\n" +
 	"components\x18\x01 \x03(\v2\x1c.console.plugin.v1.ComponentR\n" +
-	"components\"\xb8\x02\n" +
+	"components\"\xeb\x02\n" +
 	"\x05Check\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\x05R\x05state\x12\x18\n" +
@@ -665,7 +675,8 @@ const file_proto_store_proto_rawDesc = "" +
 	"\rlatency_nanos\x18\x04 \x01(\x03R\flatencyNanos\x12/\n" +
 	"\x14checked_at_unix_nano\x18\x05 \x01(\x03R\x11checkedAtUnixNano\x12<\n" +
 	"\x06values\x18\x06 \x03(\v2$.console.plugin.v1.Check.ValuesEntryR\x06values\x12\x12\n" +
-	"\x04unit\x18\a \x01(\tR\x04unit\x1a9\n" +
+	"\x04unit\x18\a \x01(\tR\x04unit\x121\n" +
+	"\x15observed_at_unix_nano\x18\b \x01(\x03R\x12observedAtUnixNano\x1a9\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x01\"=\n" +

@@ -114,6 +114,7 @@ func addMissingColumns(ctx context.Context, db *sql.DB) error {
 		{"components", "labels", `ALTER TABLE components ADD COLUMN labels TEXT NOT NULL DEFAULT '{}'`},
 		{"checks", "vals", `ALTER TABLE checks ADD COLUMN vals TEXT`},
 		{"checks", "unit", `ALTER TABLE checks ADD COLUMN unit TEXT NOT NULL DEFAULT ''`},
+		{"checks", "observed_at", `ALTER TABLE checks ADD COLUMN observed_at TEXT`},
 	}
 	for _, a := range adds {
 		var n int
@@ -527,6 +528,10 @@ func unmarshalConfig(s string) (map[string]string, error) {
 
 // --- CheckStore ------------------------------------------------------------
 
+// checkColumns is the one select list scanCheck reads, so a later column is a
+// one-place change.
+const checkColumns = `component, state, message, latency, checked_at, vals, unit, observed_at`
+
 // RecordCheck appends a health-check observation.
 func (s *Store) RecordCheck(ctx context.Context, c core.Check) error {
 	c.CheckedAt = now(c.CheckedAt)
@@ -534,10 +539,14 @@ func (s *Store) RecordCheck(ctx context.Context, c core.Check) error {
 	if err != nil {
 		return fmt.Errorf("record check: %w", err)
 	}
+	var observed any // NULL unless the collector supplied a time
+	if c.ObservedAt != nil {
+		observed = fmtTime(*c.ObservedAt)
+	}
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO checks (component, state, message, latency, checked_at, vals, unit)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		c.Component, int(c.State), c.Message, int64(c.Latency), fmtTime(c.CheckedAt), vals, c.Unit)
+		`INSERT INTO checks (component, state, message, latency, checked_at, vals, unit, observed_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.Component, int(c.State), c.Message, int64(c.Latency), fmtTime(c.CheckedAt), vals, c.Unit, observed)
 	if err != nil {
 		return fmt.Errorf("record check: %w", err)
 	}
@@ -548,7 +557,7 @@ func (s *Store) RecordCheck(ctx context.Context, c core.Check) error {
 // core.ErrNotFound if it has none.
 func (s *Store) LatestCheck(ctx context.Context, component string) (core.Check, error) {
 	row := s.rdb.QueryRowContext(ctx,
-		`SELECT component, state, message, latency, checked_at, vals, unit
+		`SELECT `+checkColumns+`
 		 FROM checks WHERE component = ?
 		 ORDER BY checked_at DESC, id DESC LIMIT 1`, component)
 	c, err := scanCheck(row)
@@ -567,7 +576,7 @@ func (s *Store) LatestChecks(ctx context.Context) ([]core.Check, error) {
 	// Pick the row with the greatest id among the rows tied for the latest
 	// checked_at per component; id is monotonic so it breaks ties correctly.
 	rows, err := s.rdb.QueryContext(ctx,
-		`SELECT c.component, c.state, c.message, c.latency, c.checked_at, c.vals, c.unit
+		`SELECT c.component, c.state, c.message, c.latency, c.checked_at, c.vals, c.unit, c.observed_at
 		 FROM checks c
 		 JOIN (
 			SELECT component, MAX(id) AS id
@@ -604,8 +613,9 @@ func scanCheck(sc scanner) (core.Check, error) {
 		latency int64
 		checked string
 		vals    sql.NullString
+		obs     sql.NullString
 	)
-	if err := sc.Scan(&c.Component, &state, &c.Message, &latency, &checked, &vals, &c.Unit); err != nil {
+	if err := sc.Scan(&c.Component, &state, &c.Message, &latency, &checked, &vals, &c.Unit, &obs); err != nil {
 		return core.Check{}, err
 	}
 	var err error
@@ -616,6 +626,13 @@ func scanCheck(sc scanner) (core.Check, error) {
 	c.Latency = time.Duration(latency)
 	if c.CheckedAt, err = parseTime(checked); err != nil {
 		return core.Check{}, err
+	}
+	if obs.Valid {
+		t, err := parseTime(obs.String)
+		if err != nil {
+			return core.Check{}, fmt.Errorf("observed_at: %w", err)
+		}
+		c.ObservedAt = &t
 	}
 	return c, nil
 }

@@ -6,12 +6,49 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
-Existing SQLite and Postgres databases gain two columns on `checks` (`vals`,
-`unit`) on first start. No manual step is needed, and an older binary (v0.8.1
-or v0.9.0) can still read and write an upgraded database; it simply never sees
-values. Rolling back needs no data change.
+> **Upgrade note: check history is now pruned.** After you upgrade, an existing
+> install running the built-in SQLite store **deletes checks older than 30
+> days** (`CONSOLE_CHECK_RETENTION_DAYS`, default `30`). Deleted rows cannot be
+> recovered, so back up `console.db` first if you want the old history. The
+> first prune runs 24 hours after `console serve` starts, never at boot, and
+> then once a day. Each component's latest check is never deleted, so current
+> status and staleness are unaffected.
+>
+> - To keep everything, set `CONSOLE_CHECK_RETENTION_DAYS=0` before you start
+>   the new version.
+> - To see what would go before anything is deleted, run
+>   `console checks prune --dry-run`. It prints a count and deletes nothing.
+> - Stores behind a plugin (including `console-plugin-postgres`) have no check
+>   history yet: nothing is pruned there and `GET /api/components/{key}/checks`
+>   answers `501`.
+
+Existing SQLite and Postgres databases gain three columns on `checks` (`vals`,
+`unit`, `observed_at`) on first start. No manual step is needed, and an older
+binary (v0.8.1 or v0.9.0) can still read and write an upgraded database; it
+simply never sees the new columns. Rolling back needs no data change (pruned
+history stays deleted). Store plugins must be rebuilt to carry `values`, `unit`
+and `observed_at`; one that is not rebuilt silently drops them.
 
 ### Added
+- Check history. `GET /api/components/{key}/checks?since=&limit=` (`read`
+  scope) returns a component's stored checks newest first, with `values`,
+  `unit` and `observed_at`; `since` is an RFC 3339 time on `checked_at`
+  (inclusive), `limit` defaults to 100 and must be 1..1000. A backend without
+  history (a store plugin) answers `501`.
+- `observed_at` is stored. A record sent to `POST /api/ingest` with an
+  `observed_at` keeps it in a new nullable `checks.observed_at` column, returned
+  by `GET /api/health`, the history route and the MCP check tools. The result
+  route still rejects it, and `checked_at` (the server clock) remains the only
+  time used for ordering, retention and staleness, so a skewed collector clock
+  cannot keep a component fresh or make it stale.
+- Check retention. `console serve` prunes checks older than
+  `CONSOLE_CHECK_RETENTION_DAYS` (default `30`, `0` keeps everything), and
+  optionally trims each component to its newest `CONSOLE_CHECK_MAX_ROWS_PER_COMPONENT`
+  (default off). It deletes in batches of 1000 with a pause between batches,
+  never deletes a component's latest check, waits 24 hours after startup before
+  the first pass, and logs counts only. `console checks prune [--older-than 30d]
+  [--max-rows N] [--dry-run]` prunes on demand. See
+  [status](docs/status.md#check-history-and-retention).
 - New `ingest` key scope and `POST /api/ingest`, for collectors that only push
   results. An `ingest` key can call that one route and gets `403` everywhere
   else (including `POST /api/components/{key}/result` and every read), and it
@@ -20,7 +57,7 @@ values. Rolling back needs no data change.
   "state":1,...}]}`, with an optional per-record `seq` (a repeated or lower
   `seq` for a component is reported as `duplicate` and stores nothing) and an
   optional `observed_at` (validated within 24 hours back and 5 minutes ahead,
-  echoed, not stored yet). The whole batch is validated before any record
+  echoed and stored). The whole batch is validated before any record
   applies, and records go through the same engine path as the result route, so
   `values`, `unit` and staleness behave the same. `CONSOLE_INGEST_MAX_BATCH`
   sets the batch cap (default 100, clamped to 1..1000). Create a key with

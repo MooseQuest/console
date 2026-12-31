@@ -68,6 +68,7 @@ Commands:
   serve       Start the HTTP server (dashboard + API)
   flag        Manage feature flags (list, get, create, enable, disable, delete, eval)
   status      Manage status components (list, add, check, snapshot)
+  checks      Manage stored check history (prune)
   onboard     Onboard an app into Console (Human or AI-Assisted mode)
   qr          Show a QR code to open the dashboard on your phone
   mcp         Serve Console over the Model Context Protocol (for AI agents)
@@ -122,6 +123,8 @@ func (c *cli) run(args []string) error {
 		return c.cmdFlag(rest, cfg)
 	case "status":
 		return c.cmdStatus(rest, cfg)
+	case "checks":
+		return c.cmdChecks(rest, cfg)
 	case "onboard":
 		return c.cmdOnboard(rest, cfg)
 	case "qr":

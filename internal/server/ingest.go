@@ -143,7 +143,7 @@ func (r *resultRecord) Seq() *uint64           { return r.SeqN }
 func (r *resultRecord) ObservedAt() *time.Time { return r.observed }
 
 func (r *resultRecord) Apply(ctx context.Context, e *status.Engine) (core.Check, bool, error) {
-	return e.IngestAt(ctx, r.Key, core.HealthState(*r.State), r.Message, r.Values, r.Unit, r.SeqN)
+	return e.IngestAt(ctx, r.Key, core.HealthState(*r.State), r.Message, r.Values, r.Unit, r.SeqN, r.observed)
 }
 
 // validIngestKey rejects control characters, which have no business in a

@@ -5,10 +5,12 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/moosequest/console/internal/core"
+	"github.com/moosequest/console/internal/store/historytest"
 )
 
 // setup opens the store against CONSOLE_TEST_POSTGRES_DSN, runs migrations
@@ -445,6 +447,7 @@ func TestMigrateLegacyChecksTable(t *testing.T) {
 	for _, q := range []string{
 		`ALTER TABLE checks DROP COLUMN vals`,
 		`ALTER TABLE checks DROP COLUMN unit`,
+		`ALTER TABLE checks DROP COLUMN observed_at`,
 		`INSERT INTO components (key, created_at, updated_at) VALUES ('old', now(), now())`,
 		`INSERT INTO checks (component, state, message, latency, checked_at) VALUES ('old', 3, 'was down', 7, now() - interval '1 hour')`,
 	} {
@@ -479,4 +482,100 @@ func TestMigrateLegacyChecksTable(t *testing.T) {
 		`INSERT INTO checks (component, state, message, latency, checked_at) VALUES ('old', 1, 'old binary', 0, now())`); err != nil {
 		t.Fatalf("older-binary insert: %v", err)
 	}
+	assertChecksColumns(t, st, "vals", "unit", "observed_at")
+	assertHistoryIndex(t, st)
+	st3, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st3.Close()
+	if c, err := st3.LatestCheck(ctx, "old"); err != nil || c.Message != "old binary" || c.ObservedAt != nil {
+		t.Fatalf("row written by older binary: %+v (err %v)", c, err)
+	}
+}
+
+// TestMigrateChecksFromPost146 drops only observed_at (the post-#146 shape),
+// seeds a row, and re-opens the store twice.
+func TestMigrateChecksFromPost146(t *testing.T) {
+	st, ctx := setup(t)
+	dsn := os.Getenv("CONSOLE_TEST_POSTGRES_DSN")
+
+	for _, q := range []string{
+		`ALTER TABLE checks DROP COLUMN observed_at`,
+		`INSERT INTO components (key, created_at, updated_at) VALUES ('old', now(), now())`,
+		`INSERT INTO checks (component, state, message, latency, checked_at, vals, unit) VALUES ('old', 2, 'post146', 3, now() - interval '1 hour', '{"depth":4}', 'jobs')`,
+	} {
+		if _, err := st.db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	obs := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+	for i := 0; i < 2; i++ {
+		st2, err := Open(ctx, dsn)
+		if err != nil {
+			t.Fatalf("reopen #%d: %v", i, err)
+		}
+		hist, err := st2.ListChecks(ctx, "old", time.Time{}, 10)
+		if err != nil {
+			t.Fatalf("ListChecks #%d: %v", i, err)
+		}
+		old := hist[len(hist)-1]
+		if old.Message != "post146" || old.Values["depth"] != 4 || old.Unit != "jobs" || old.ObservedAt != nil {
+			t.Fatalf("post-#146 row changed on open #%d: %+v", i, old)
+		}
+		want := core.Check{Component: "old", State: core.StateOperational, ObservedAt: &obs}
+		if err := st2.RecordCheck(ctx, want); err != nil {
+			t.Fatalf("record #%d: %v", i, err)
+		}
+		got, err := st2.LatestCheck(ctx, "old")
+		if err != nil || got.ObservedAt == nil || !got.ObservedAt.Equal(obs) {
+			t.Fatalf("new row #%d: %+v (err %v)", i, got, err)
+		}
+		st2.Close()
+	}
+	assertChecksColumns(t, st, "vals", "unit", "observed_at")
+	assertHistoryIndex(t, st)
+	// A post-#146 binary names vals and unit but not observed_at.
+	if _, err := st.db.ExecContext(ctx,
+		`INSERT INTO checks (component, state, message, latency, checked_at, vals, unit) VALUES ('old', 1, 'post146 binary', 0, now(), '{"a":1}', 'ms')`); err != nil {
+		t.Fatalf("post-#146 insert: %v", err)
+	}
+	c, err := st.LatestCheck(ctx, "old")
+	if err != nil || c.Message != "post146 binary" || c.ObservedAt != nil {
+		t.Fatalf("row written by post-#146 binary: %+v (err %v)", c, err)
+	}
+	var nulls int
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM checks WHERE observed_at IS NULL`).Scan(&nulls); err != nil || nulls != 2 {
+		t.Errorf("rows with NULL observed_at = %d (err %v), want 2", nulls, err)
+	}
+}
+
+func assertChecksColumns(t *testing.T, st *Store, want ...string) {
+	t.Helper()
+	for _, col := range want {
+		var n int
+		if err := st.db.QueryRow(`SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'checks' AND column_name = $1`, col).Scan(&n); err != nil || n != 1 {
+			t.Errorf("checks.%s present = %d (err %v), want 1", col, n, err)
+		}
+	}
+}
+
+// assertHistoryIndex checks the (component, checked_at DESC, id DESC) index
+// that serves history and pruning exists.
+func assertHistoryIndex(t *testing.T, st *Store) {
+	t.Helper()
+	var def string
+	if err := st.db.QueryRow(`SELECT indexdef FROM pg_indexes WHERE tablename = 'checks' AND indexname = 'checks_component_time'`).Scan(&def); err != nil {
+		t.Fatalf("history index missing: %v", err)
+	}
+	if !strings.Contains(def, "(component, checked_at DESC, id DESC)") {
+		t.Errorf("history index definition = %s", def)
+	}
+}
+
+// TestCheckHistory runs the shared history, observed_at and prune contract.
+func TestCheckHistory(t *testing.T) {
+	historytest.Run(t, func(t *testing.T) (historytest.Backend, context.Context) {
+		return setup(t)
+	})
 }

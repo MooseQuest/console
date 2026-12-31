@@ -82,6 +82,9 @@ message Check {
   int64 checked_at_unix_nano = 5;
   map<string, double> values = 6;
   string unit = 7;
+  // observed_at_unix_nano is the collector-supplied observation time (UTC,
+  // from POST /api/ingest). 0 means not supplied.
+  int64 observed_at_unix_nano = 8;
 }
 
 message CheckList {

@@ -49,6 +49,7 @@ HTTP for now).
 | `DELETE` | `/api/components/{key}` | `write` | Delete a component |
 | `POST` | `/api/components/{key}/check` | `write` | Run a check now |
 | `POST` | `/api/components/{key}/result` | `write` | Push a result for a component |
+| `GET` | `/api/components/{key}/checks` | `read` | Stored check history, newest first |
 | `POST` | `/api/ingest` | `ingest` | Push a batch of results (also accepts `write` and `admin`) |
 | `POST` | `/api/auth/keys` | `admin` | Create a managed key (token shown once) |
 | `GET` | `/api/auth/keys` | `admin` | List managed keys |
@@ -488,6 +489,29 @@ staleness. For any other provider, a scheduled or manual check records a new
 result, and that result replaces a pushed one as the latest state. This
 includes a component whose provider is unknown, which records `unknown`.
 
+### `GET /api/components/{key}/checks`
+
+A component's stored checks, newest first (by `checked_at`, then insertion
+order). Needs a `read` token (`ingest` and `eval` keys get `403`).
+
+```bash
+curl "localhost:8080/api/components/job.nightly/checks?since=2026-12-30T00:00:00Z&limit=50" \
+  -H "Authorization: Bearer $CONSOLE_TOKEN"
+# → {"checks":[{"component":"job.nightly","state":1,"checked_at":"2026-12-31T00:00:05Z",
+#               "observed_at":"2026-12-31T00:00:00Z","stale":false}, ...]}
+```
+
+| Query | Notes |
+|---|---|
+| `since` | RFC 3339 time, compared inclusively with `checked_at`. Default: no lower bound |
+| `limit` | Whole number from 1 to 1000. Default 100 |
+
+`observed_at` is present only for checks pushed through `POST /api/ingest` with
+one. `stale` is computed on the latest state only and is always `false` here.
+A bad `since` or `limit` is `400`, an unknown component `404`, and a backend
+without check history (a store plugin) `501`. History is pruned: see
+[check history and retention](status.md#check-history-and-retention).
+
 ### `POST /api/ingest`
 
 Push a batch of records in one request. Each record has a required `kind`; the
@@ -519,7 +543,9 @@ Every record goes through the same engine path as the result route, so state,
 message, `values` and `unit` validation, the transition notifications and push
 staleness behave identically. The stored check time is always the server's
 clock; `checked_at` is not a field here, so sending it is a `400`. `observed_at`
-is validated and echoed in the response but not stored yet.
+is validated, echoed in the response and stored (UTC) beside `checked_at`. It
+never affects ordering, retention or staleness, which use `checked_at` only.
+Only this route can set it: the result route returns `400` for it.
 
 The whole batch is checked before any record is applied (shape, limits,
 authorization, and that every component exists). If any record fails that

@@ -93,24 +93,43 @@ func componentFromProto(p *proto.Component) core.Component {
 
 func checkToProto(c core.Check) *proto.Check {
 	return &proto.Check{
-		Component:         c.Component,
-		State:             int32(c.State),
-		Message:           c.Message,
-		LatencyNanos:      int64(c.Latency),
-		CheckedAtUnixNano: nanos(c.CheckedAt),
-		Values:            c.Values,
-		Unit:              c.Unit,
+		Component:          c.Component,
+		State:              int32(c.State),
+		Message:            c.Message,
+		LatencyNanos:       int64(c.Latency),
+		CheckedAtUnixNano:  nanos(c.CheckedAt),
+		Values:             c.Values,
+		Unit:               c.Unit,
+		ObservedAtUnixNano: observedNanos(c.ObservedAt),
 	}
+}
+
+// observedNanos maps an optional observation time to the wire: nil is 0.
+func observedNanos(t *time.Time) int64 {
+	if t == nil {
+		return 0
+	}
+	return nanos(*t)
+}
+
+// observedFromNanos is the inverse of observedNanos: 0 is nil.
+func observedFromNanos(n int64) *time.Time {
+	if n == 0 {
+		return nil
+	}
+	t := fromNanos(n)
+	return &t
 }
 
 func checkFromProto(p *proto.Check) core.Check {
 	return core.Check{
-		Component: p.Component,
-		State:     core.HealthState(p.State),
-		Message:   p.Message,
-		Latency:   time.Duration(p.LatencyNanos),
-		CheckedAt: fromNanos(p.CheckedAtUnixNano),
-		Values:    p.Values,
-		Unit:      p.Unit,
+		Component:  p.Component,
+		State:      core.HealthState(p.State),
+		Message:    p.Message,
+		Latency:    time.Duration(p.LatencyNanos),
+		CheckedAt:  fromNanos(p.CheckedAtUnixNano),
+		Values:     p.Values,
+		Unit:       p.Unit,
+		ObservedAt: observedFromNanos(p.ObservedAtUnixNano),
 	}
 }

@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS checks (
 	checked_at TEXT NOT NULL,
 	vals       TEXT, -- JSON object name -> number; NULL when none
 	unit       TEXT NOT NULL DEFAULT '',
+	observed_at TEXT, -- collector-supplied observation time (UTC); NULL when not supplied
 	FOREIGN KEY (component) REFERENCES components(key) ON DELETE CASCADE
 );
 

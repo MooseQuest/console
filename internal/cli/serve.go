@@ -56,6 +56,15 @@ func (c *cli) cmdServe(args []string, cfg config.Config) error {
 	}()
 	defer func() { cancel(); <-pruneDone }()
 
+	// Check history pruning also runs only here; its first pass waits a full
+	// interval (see docs/status.md).
+	checkPruneDone := make(chan struct{})
+	go func() {
+		defer close(checkPruneDone)
+		a.RunCheckPruner(ctx)
+	}()
+	defer func() { cancel(); <-checkPruneDone }()
+
 	// The stale sweeper also runs only here, on one replica (see docs/status.md).
 	sweepDone := make(chan struct{})
 	go func() {

@@ -205,7 +205,7 @@ func ValidateIngest(state core.HealthState, message string, values map[string]fl
 // core.ErrNotFound. If the result cannot be stored, Ingest returns the error so
 // the caller can push it again.
 func (e *Engine) Ingest(ctx context.Context, key string, state core.HealthState, message string, values map[string]float64, unit string) (core.Check, error) {
-	check, _, err := e.IngestAt(ctx, key, state, message, values, unit, nil)
+	check, _, err := e.IngestAt(ctx, key, state, message, values, unit, nil, nil)
 	return check, err
 }
 
@@ -214,9 +214,12 @@ func (e *Engine) Ingest(ctx context.Context, key string, state core.HealthState,
 // drift. When seq is non-nil and not greater than the highest sequence already
 // applied for key since the process started, the result is a duplicate: nothing
 // is recorded, no event is emitted, and applied is false with a nil error. A nil
-// seq is always applied. If recording fails the sequence mark is rolled back so
+// seq is always applied. observedAt, when non-nil, is the collector's
+// observation time (already window-validated by the ingest route); it is
+// stored in UTC beside, never instead of, the server-clock CheckedAt. If
+// recording fails the sequence mark is rolled back so
 // the caller can send the same result again.
-func (e *Engine) IngestAt(ctx context.Context, key string, state core.HealthState, message string, values map[string]float64, unit string, seq *uint64) (check core.Check, applied bool, err error) {
+func (e *Engine) IngestAt(ctx context.Context, key string, state core.HealthState, message string, values map[string]float64, unit string, seq *uint64, observedAt *time.Time) (check core.Check, applied bool, err error) {
 	if err := ValidateIngest(state, message, values, unit); err != nil {
 		return core.Check{}, false, err
 	}
@@ -249,6 +252,10 @@ func (e *Engine) IngestAt(ctx context.Context, key string, state core.HealthStat
 		CheckedAt: time.Now().UTC(),
 		Values:    values,
 		Unit:      unit,
+	}
+	if observedAt != nil {
+		t := observedAt.UTC()
+		check.ObservedAt = &t
 	}
 	if err := e.recordAndEmit(ctx, comp, prevState, check); err != nil {
 		if seq != nil {

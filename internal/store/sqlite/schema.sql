@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
 	created_at   TEXT NOT NULL,
 	expires_at   TEXT,
 	last_used_at TEXT,
-	revoked_at   TEXT
+	revoked_at   TEXT,
+	ingest_allow TEXT NOT NULL DEFAULT '[]' -- JSON array of ingest allow-list patterns
 );
 
 CREATE TABLE IF NOT EXISTS audit_events (
@@ -65,7 +66,8 @@ CREATE TABLE IF NOT EXISTS audit_events (
 	principal  TEXT NOT NULL,
 	action     TEXT NOT NULL,
 	target     TEXT NOT NULL,
-	request_id TEXT NOT NULL DEFAULT ''
+	request_id TEXT NOT NULL DEFAULT '',
+	detail     TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS audit_events_at ON audit_events (at);

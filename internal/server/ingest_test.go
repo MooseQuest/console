@@ -75,9 +75,14 @@ func newIngestEnv(t *testing.T, cfg config.Config, authz func(context.Context, a
 	t.Cleanup(func() { _ = a.Close() })
 	e.app = a
 	s := New(a).WithLogger(NewLogger(e.logs, "text")).WithAuthenticator(authnWithIngest())
-	if authz != nil {
-		s.WithIngestAuthorizer(authz)
+	// These tests use an env-defined ingest token, which the default
+	// allow-list authorizer denies (no key id); they exercise the handler, not
+	// the list, so install a permissive authorizer unless a test supplies one.
+	// The real default is covered by ingest_allow_test.go.
+	if authz == nil {
+		authz = func(context.Context, auth.Principal, string) error { return nil }
 	}
+	s.WithIngestAuthorizer(authz)
 	e.h = s.Handler()
 	for _, key := range []string{"job.nightly", "job.hourly"} {
 		if err := a.Status.CreateComponent(context.Background(), core.Component{Key: key, Name: key, Provider: "push", Config: map[string]string{"stale_after": "1h"}}); err != nil {

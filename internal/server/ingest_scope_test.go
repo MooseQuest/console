@@ -158,7 +158,7 @@ func TestIngestKeyLifecycleViaAdminAPI(t *testing.T) {
 
 	// A write-scope caller may mint ingest (it can already push); read cannot
 	// reach the route at all.
-	rr := e.req("POST", "/api/auth/keys", `{"name":"collector","scope":"ingest"}`, tokAdmin)
+	rr := e.req("POST", "/api/auth/keys", `{"name":"collector","scope":"ingest","ingest_allow":["example.service"]}`, tokAdmin)
 	if rr.Code != 201 {
 		t.Fatalf("create ingest key: %d %s", rr.Code, rr.Body.String())
 	}

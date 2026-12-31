@@ -37,8 +37,9 @@ type Server struct {
 	throttle *auth.Throttle
 	// crossOrigin is the Origin/Sec-Fetch-Site check (see csrf.go).
 	crossOrigin *http.CrossOriginProtection
-	// ingestAuthz is the optional per-key authorizer for POST /api/ingest (see
-	// ingest.go); nil allows every key the credential's scope reaches.
+	// ingestAuthz is the per-key authorizer for POST /api/ingest (see
+	// ingest.go). New installs the default, auth.Principal.MayIngest;
+	// WithIngestAuthorizer overrides it (tests).
 	ingestAuthz ingestAuthorizer
 	// patterns records every pattern registered on the mux, so tests can
 	// assert each has an entry in routeScopes.
@@ -60,6 +61,7 @@ func New(a *app.App) *Server {
 		throttle: auth.NewThrottle(nil),
 
 		crossOrigin: newCrossOrigin(a.Config.TrustedOrigins),
+		ingestAuthz: defaultIngestAuthz,
 	}
 	s.Routes()
 	return s
@@ -103,6 +105,7 @@ func (s *Server) Routes() {
 	s.handleFunc("POST /api/auth/keys", s.handleCreateKey)
 	s.handleFunc("GET /api/auth/keys", s.handleListKeys)
 	s.handleFunc("DELETE /api/auth/keys/{id}", s.handleRevokeKey)
+	s.handleFunc("PATCH /api/auth/keys/{id}", s.handleSetIngestAllow)
 	s.handleFunc("GET /api/auth/audit", s.handleListAudit)
 
 	// Dashboard login/logout (unauthenticated; see login.go).

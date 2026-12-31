@@ -76,7 +76,7 @@ func TestChainRevokedExpiredUnknownIndistinguishable(t *testing.T) {
 	var errs []error
 	for _, h := range []string{"Bearer rev-tok", "Bearer exp-tok", "Bearer nope", "Bearer ", "Basic abc", ""} {
 		p, err := ch.Authenticate(req(h))
-		if p != (Principal{}) {
+		if !isZeroPrincipal(p) {
 			t.Errorf("%q: principal leaked %+v", h, p)
 		}
 		errs = append(errs, err)
@@ -260,4 +260,38 @@ func TestChainConcurrent(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// TestChainCopiesIngestAllow: the principal carries the key's list, and an
+// edit is visible on the very next AuthenticateDigest (no cache).
+func TestChainCopiesIngestAllow(t *testing.T) {
+	ctx := context.Background()
+	ks := NewMemKeyStore()
+	k := mkKey("k1", "collector", "tok", Ingest)
+	k.IngestAllow = []string{"claude.machine-a.*"}
+	if err := ks.CreateKey(ctx, k); err != nil {
+		t.Fatal(err)
+	}
+	ch := newChain(t, ks, &clock{t: t0})
+	p, err := ch.AuthenticateDigest(digestOf("tok"))
+	if err != nil || !equalStrings(p.IngestAllow, []string{"claude.machine-a.*"}) || p.KeyID != "k1" {
+		t.Fatalf("principal = %+v, %v", p, err)
+	}
+	if _, err := ks.SetIngestAllow(ctx, "k1", []string{"claude.machine-b.*"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err = ch.AuthenticateDigest(digestOf("tok"))
+	if err != nil || !equalStrings(p.IngestAllow, []string{"claude.machine-b.*"}) {
+		t.Fatalf("after edit: %+v, %v", p, err)
+	}
+	if p.MayIngest("claude.machine-a.sessions") == nil || p.MayIngest("claude.machine-b.sessions") != nil {
+		t.Error("edited list not enforced on the new principal")
+	}
+	// A key with no list copies an empty one.
+	if err := ks.CreateKey(ctx, mkKey("k2", "w", "tok2", Write)); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := ch.AuthenticateDigest(digestOf("tok2")); len(p.IngestAllow) != 0 {
+		t.Errorf("write key list = %v", p.IngestAllow)
+	}
 }

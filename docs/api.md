@@ -53,6 +53,7 @@ HTTP for now).
 | `POST` | `/api/ingest` | `ingest` | Push a batch of results (also accepts `write` and `admin`) |
 | `POST` | `/api/auth/keys` | `admin` | Create a managed key (token shown once) |
 | `GET` | `/api/auth/keys` | `admin` | List managed keys |
+| `PATCH` | `/api/auth/keys/{id}` | `admin` | Replace a managed key's ingest allow-list |
 | `DELETE` | `/api/auth/keys/{id}` | `admin` | Revoke a managed key |
 | `GET` | `/api/auth/audit` | `admin` | List key audit events |
 
@@ -82,9 +83,15 @@ and every read, and it cannot sign in to the dashboard. `write` and `admin`
 keys can also call `POST /api/ingest`, since they can already push results;
 `eval` and `read` keys cannot. `ingest` keys exist only as managed keys
 (`console auth key create collector -scope ingest`); there is no
-`CONSOLE_INGEST_TOKENS` variable. Until a per-key component allow-list ships,
-an `ingest` key can push to any existing component, the same reach a `write`
-key has on the result route.
+`CONSOLE_INGEST_TOKENS` variable.
+
+Every managed key can carry an **ingest allow-list**: the component keys it may
+push through `POST /api/ingest` (see [Ingest allow-lists](#ingest-allow-lists)).
+An `ingest` key with an empty list is denied every record, so an `ingest` key
+is useless until a list is set. A `write` or `admin` key with an empty list is
+unrestricted on ingest, as before, and a non-empty list restricts it on
+`POST /api/ingest` only; the list never gates `POST /api/components/{key}/result`
+or any other route. Env-defined tokens have no key id and are never restricted.
 
 - `GET /healthz` is the only unauthenticated API route. `GET /api/health` now
   needs `read`; point probes at `/healthz`.
@@ -103,6 +110,9 @@ be created, expired and revoked without a restart:
 console auth key create ci-bot -scope read -expires-in 90d   # prints the token once
 console auth key list [-json]                                  # never shows digests
 console auth key revoke ci-bot                                 # by id or by name
+console auth key create collector-machine-a -scope ingest -allow 'claude.machine-a.*'
+console auth key allow collector-machine-a 'claude.machine-a.*' job.nightly   # replace the list
+console auth key allow collector-machine-a                     # show it; -clear empties it
 console auth audit list [-since 7d] [-limit 50] [-json]
 console auth audit prune [-older-than 90d | -all]
 ```
@@ -115,9 +125,17 @@ console auth audit prune [-older-than 90d | -all]
   re-checks the key store on every request, so revocation takes effect on the
   next request, provided the CLI and the server share the same SQLite file
   (the same `CONSOLE_DB`).
-- Key creation, revocation and pruning are recorded as audit events with
-  principal `cli`; the target is the key id (or, for `audit.prune`, the number
-  of events deleted).
+- `-allow` (on `create`) and `key allow` set the key's ingest allow-list; see
+  [Ingest allow-lists](#ingest-allow-lists). `-allow` is repeatable and also
+  accepts commas. `key allow <id|name> [pattern ...]` replaces the whole list,
+  with no patterns it prints the current list (one per line), and `-clear` sets
+  it empty. Put a `--` before a pattern that starts with a dash. A bad pattern
+  is a usage error (exit `2`) and changes nothing. `key list` has an ALLOW
+  column (`(none: ingest denied)` for an ingest key with no list, `-` for a
+  key with no list on another scope) and `-json` carries `ingest_allow`.
+- Key creation, revocation, list changes and pruning are recorded as audit
+  events with principal `cli`; the target is the key id (or, for `audit.prune`,
+  the number of events deleted). `audit list` shows each event's detail.
 - `audit prune` with no flag deletes events older than
   `CONSOLE_AUDIT_RETENTION_DAYS` (default 90). If that is `0` (keep forever) it
   refuses and asks for `-older-than`. `-older-than 0` is refused unless `-all`,
@@ -129,7 +147,7 @@ console auth audit prune [-older-than 90d | -all]
 
 ### Managed keys over HTTP (`/api/auth/*`)
 
-The same keys can be managed over HTTP with an `admin` token. All four routes
+The same keys can be managed over HTTP with an `admin` token. All five routes
 need `admin`, are never cacheable (`Cache-Control: no-store`), and answer
 `501 Not Implemented` when the storage backend has no key store (plugin
 stores); use the `CONSOLE_*_TOKENS` variables there. Env-defined tokens are not
@@ -139,30 +157,43 @@ keys: they are not listed and cannot be revoked here.
 |---|---|---|
 | `POST` | `/api/auth/keys` | Create a key; the token is returned once |
 | `GET` | `/api/auth/keys` | List keys (no tokens, no digests) |
+| `PATCH` | `/api/auth/keys/{id}` | Replace a key's ingest allow-list |
 | `DELETE` | `/api/auth/keys/{id}` | Revoke a key |
 | `GET` | `/api/auth/audit` | List key audit events, newest first |
 
-**Create.** Body `{"name": "ci-bot", "scope": "read", "expires_at": "2027-01-01T00:00:00Z"}`;
-`expires_at` is optional, RFC3339 and must be in the future. The body is
-capped at 4 KiB (`413` beyond) and unknown fields are rejected.
+**Create.** Body `{"name": "ci-bot", "scope": "read", "expires_at": "2027-01-01T00:00:00Z",
+"ingest_allow": ["claude.machine-a.*"]}`; `expires_at` and `ingest_allow` are
+optional (`expires_at` is RFC3339 and must be in the future; `ingest_allow` is
+only valid for `ingest`, `write` and `admin` keys). The body is capped at
+16 KiB (`413` beyond) and unknown fields are rejected.
 
 ```bash
 curl -sX POST localhost:8080/api/auth/keys -H "Authorization: Bearer $CONSOLE_TOKEN" \
   -d '{"name":"ci-bot","scope":"read"}'
 # → 201 {"id":"…","name":"ci-bot","scope":"read","status":"active",
 #        "created_at":"…","expires_at":null,"last_used_at":null,"revoked_at":null,
-#        "key":"csk_…"}
+#        "ingest_allow":[],"key":"csk_…"}
 ```
 
 `key` is the plaintext token. It appears only in this response; only its
 SHA-256 digest is stored. Statuses: `400` (missing or oversized name, invalid
-scope, past or malformed `expires_at`, bad JSON), `403` (the requested scope is
+scope, past or malformed `expires_at`, an invalid `ingest_allow` pattern, bad JSON), `403` (the requested scope is
 above the caller's own: a caller can never mint a key more powerful than
 itself), `409` (name already in use), `413`.
 
 **List.** `200` with an array of `{id, name, scope, status, created_at,
-expires_at, last_used_at, revoked_at}`; `status` is `active`, `expired` or
-`revoked`.
+expires_at, last_used_at, revoked_at, ingest_allow}`; `status` is `active`,
+`expired` or `revoked`. `ingest_allow` is always an array: `[]` when empty,
+never `null` or absent. `POST` echoes it too.
+
+**Set the allow-list.** `PATCH /api/auth/keys/{id}` with `{"ingest_allow":
+["claude.machine-a.*", "job.nightly"]}` replaces the whole list (there is no
+partial add or remove, so a retry is safe) and returns `200` with the updated
+key (the same shape as one list entry). `[]` clears it. `ingest_allow` is
+required; an empty body or `null` is `400`. The change applies on the key's
+next request. Statuses: `400` (an invalid pattern, more than 32 patterns, a
+non-empty list on an `eval` or `read` key, bad JSON), `404` (unknown id), `409`
+(the key is revoked), `413` (body over 16 KiB).
 
 **Revoke.** `204` on success, `404` for an unknown id, `409` if already
 revoked. Revocation applies on the next request. Revoking the key that
@@ -171,7 +202,10 @@ refused with `409` to avoid locking yourself out; add `?force=true` (exact
 value) to override.
 
 **Audit.** `GET /api/auth/audit?since=<RFC3339>&limit=<n>` returns `[{id, at,
-principal, action, target, request_id}]`. `limit` defaults to 100 and is at most
+principal, action, target, request_id, detail}]`. `detail` is a JSON string
+describing the change, or empty: `key.create` with a list carries
+`{"ingest_allow":[...]}` and `key.allow.set` carries `{"from":[...],"to":[...]}`.
+`limit` defaults to 100 and is at most
 1000 (`400` otherwise). When `CONSOLE_AUDIT_RETENTION_DAYS` is above 0, `since`
 is floored at now minus the retention window, so events awaiting the daily
 prune are never returned. `request_id` is the `X-Request-Id` of the request that
@@ -179,7 +213,7 @@ caused the event (empty for CLI actions). The acting principal is the caller's
 audit name; with auth disabled (loopback) there is no principal, so events are
 recorded as `anonymous` and the scope-ceiling check is skipped.
 
-Browser sessions work too, but unsafe requests (`POST`, `DELETE`) with a session
+Browser sessions work too, but unsafe requests (`POST`, `PATCH`, `DELETE`) with a session
 cookie must carry the session's CSRF token (`X-CSRF-Token`); bearer-token
 clients need none.
 
@@ -548,7 +582,7 @@ never affects ordering, retention or staleness, which use `checked_at` only.
 Only this route can set it: the result route returns `400` for it.
 
 The whole batch is checked before any record is applied (shape, limits,
-authorization, and that every component exists). If any record fails that
+authorization against the key's [allow-list](#ingest-allow-lists), and that every component exists). If any record fails that
 check, nothing is applied. Records then apply in order.
 
 - **Duplicates.** Console remembers the highest `seq` it applied per component,
@@ -585,10 +619,66 @@ after a failure: records with a `seq` that already applied come back as
 | `200` | Batch applied; see `results` |
 | `400` | Invalid envelope, record, limit or `observed_at`; nothing applied |
 | `401` | Missing or unknown credential |
-| `403` | The key's scope cannot call this route (or, later, the key may not push to that component); nothing applied |
+| `403` | The key's scope cannot call this route, or a record's key is not in the credential's allow-list (the body names `records[i]`); nothing applied |
 | `404` | A named component does not exist; the key is named and nothing applied |
 | `413` | Body over the size cap |
 | `500` | The store failed part-way. The body lists `applied`, `failed` and `not_attempted` records; resend the batch (records with a `seq` that applied are skipped) |
+
+### Ingest allow-lists
+
+A managed key carries a list of patterns naming the component keys it may push
+through `POST /api/ingest`. Set it when you create the key (`ingest_allow` on
+`POST /api/auth/keys`, `-allow` on the CLI) or later (`PATCH /api/auth/keys/{id}`,
+`console auth key allow`). The key's token is unchanged by an edit, and an edit
+takes effect on the key's next request.
+
+| Key scope | List | Result on `POST /api/ingest` |
+|---|---|---|
+| `ingest` | empty | every record is refused (`403`) |
+| `ingest` | non-empty | records whose key matches a pattern; others `403` |
+| `write`, `admin` | empty | unrestricted (unchanged from before) |
+| `write`, `admin` | non-empty | records whose key matches; others `403` |
+| `eval`, `read` | must be empty | cannot call the route (`403`) |
+| env-defined token | none | unrestricted |
+
+Every record is checked before anything is stored, and before the component
+lookup: one record outside the list fails the whole batch with `403` and
+`records[i]: key "..." is not permitted for this credential`, and nothing is
+stored. A restricted key therefore cannot learn which components exist outside
+its list (`403` comes before `404`), and the response never says whether a list
+exists. Components inside the list must still exist (`404` otherwise). Refused
+batches are logged (`ingest ... status=403 reason=not_allowed`, with the first
+offending key and no message text) and counted in
+`console_ingest_records_total{outcome="rejected"}`; they are not audited one by
+one.
+
+**Pattern grammar.** A pattern is 1 to 253 bytes of valid UTF-8, split on `.`
+into segments. Each segment is a literal or exactly `*`.
+
+- The first segment must be a literal: a bare `*`, `*.a` and `*.*` are
+  rejected. Empty segments (`a..b`, `a.`, `.a`) and mixed segments (`a*`,
+  `a.b*`, `**`) are rejected.
+- A pattern with no `*` matches only a byte-identical key. Matching is
+  case-sensitive and nothing is normalized.
+- A `*` before the last segment matches exactly one non-empty segment:
+  `claude.*.heartbeat` matches `claude.machine-a.heartbeat` and not
+  `claude.machine-a.x.heartbeat`.
+- A trailing `*` matches one or more further segments: `claude.machine-a.*`
+  matches `claude.machine-a.sessions` and `claude.machine-a.x.y`, and does not
+  match `claude.machine-a`, `claude.machine-ab.sessions` or `claude.machine-a.`.
+- Control characters, whitespace and `? [ ] { } \ ,` are rejected anywhere
+  (reserved so the grammar can grow).
+- At most 32 patterns per key. Duplicates collapse, and the stored list is
+  sorted. One bad pattern rejects the whole request with `400` and a message
+  such as `ingest_allow[2]: "e*": a wildcard must be a whole segment` (the
+  pattern is echoed, clipped to 128 bytes).
+
+A good per-machine collector key is `console auth key create
+collector-machine-a -scope ingest -allow 'claude.machine-a.*'`.
+
+**Upgrading.** Existing `ingest` keys have no list, so they are denied every
+record until you set one (`console auth key allow <id|name> <pattern>`, or
+`PATCH /api/auth/keys/{id}`). `write` and `admin` keys keep their reach.
 
 ## Integrating from app code
 

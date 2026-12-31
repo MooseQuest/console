@@ -59,13 +59,26 @@ const errNoKeyStore = "managed keys are unavailable: this storage backend has no
 const authKeyUsage = `Manage stored API keys.
 
 Usage:
-  console auth key create <name> -scope eval|read|write|admin|ingest [-expires-in 90d]
+  console auth key create <name> -scope eval|read|write|admin|ingest [-expires-in 90d] [-allow pattern]...
   console auth key list [-json]
   console auth key revoke <id|name>
+  console auth key allow <id|name> [pattern ...|-clear]
 
 create prints the new token to stdout exactly once; only its SHA-256 digest is
-stored. list never shows digests. revoke resolves its argument as a key id
-first, then as a name. Durations accept Go syntax (36h) or whole days (90d).
+stored. list never shows digests. revoke and allow resolve their argument as a
+key id first, then as a name. Durations accept Go syntax (36h) or whole days
+(90d).
+
+-allow sets the key's ingest allow-list: the component keys it may push through
+POST /api/ingest. Repeat the flag or separate patterns with commas. A pattern
+is dot-separated literals; a "*" segment matches one segment, and a trailing
+"*" matches one or more (claude.machine-a.* covers claude.machine-a.sessions).
+The first segment must be a literal. An ingest key with an empty list is denied
+every record; a write or admin key with an empty list is unrestricted.
+
+allow replaces the whole list. With no patterns it prints the current list;
+-clear sets it empty. Put patterns after the key; use -- before a pattern that
+starts with a dash.
 
 The CLI and a running server must share the same SQLite file: revocation then
 applies on the server's next request.
@@ -139,6 +152,8 @@ func runAuthKey(ctx context.Context, args []string, out io.Writer, env authEnv) 
 		return keyRevoke(ctx, rest, out, env)
 	case "list", "ls":
 		return keyList(ctx, rest, out, env)
+	case "allow":
+		return keyAllow(ctx, rest, out, env)
 	}
 	return usagef("unknown auth key subcommand %q (run \"console auth key help\")", sub)
 }
@@ -162,6 +177,8 @@ func keyCreate(ctx context.Context, args []string, out io.Writer, env authEnv) e
 	fs := newFlagSet("auth key create")
 	scopeS := fs.String("scope", "", "key scope: eval, read, write, admin or ingest (required)")
 	expS := fs.String("expires-in", "", "optional lifetime, e.g. 90d or 36h")
+	var allowFlag patternList
+	fs.Var(&allowFlag, "allow", "ingest allow-list pattern (repeatable, comma-separated also accepted)")
 	help, err := parseFlags(fs, rest)
 	if err != nil {
 		return err
@@ -171,7 +188,7 @@ func keyCreate(ctx context.Context, args []string, out io.Writer, env authEnv) e
 		return nil
 	}
 	if name == "" || fs.NArg() != 0 {
-		return usagef("usage: console auth key create <name> -scope eval|read|write|admin|ingest [-expires-in 90d]")
+		return usagef("usage: console auth key create <name> -scope eval|read|write|admin|ingest [-expires-in 90d] [-allow pattern]...")
 	}
 	if *scopeS == "" {
 		return usagef("auth key create: -scope is required (eval, read, write, admin or ingest)")
@@ -192,11 +209,16 @@ func keyCreate(ctx context.Context, args []string, out io.Writer, env authEnv) e
 		}
 		expires = now.Add(d)
 	}
+	// Validate the list before touching the store so a bad pattern creates
+	// nothing and is a usage error.
+	if _, err := auth.NormalizePatterns(allowFlag); err != nil {
+		return usagef("%v", err)
+	}
 	ks, err := openKeys(env)
 	if err != nil {
 		return err
 	}
-	res, err := auth.CreateManagedKey(ctx, ks, auth.NewKey{Name: name, Scope: scope, ExpiresAt: expires, Principal: cliPrincipal, Now: now})
+	res, err := auth.CreateManagedKey(ctx, ks, auth.NewKey{Name: name, Scope: scope, ExpiresAt: expires, Principal: cliPrincipal, Now: now, IngestAllow: allowFlag})
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrDuplicateName):
@@ -215,6 +237,12 @@ func keyCreate(ctx context.Context, args []string, out io.Writer, env authEnv) e
 		env.note(", expires %s", expires.Format(time.RFC3339))
 	}
 	env.note(".\nThis token is shown only once; store it now.\n")
+	switch {
+	case len(res.Key.IngestAllow) > 0:
+		env.note("Ingest allow-list: %s\n", strings.Join(res.Key.IngestAllow, ", "))
+	case scope == auth.Ingest:
+		env.note("Note: an ingest key with no allow-list is denied every record; run: console auth key allow %s <pattern>\n", id)
+	}
 	if auditErr != nil {
 		return fmt.Errorf("key created, but recording the audit event failed: %w", auditErr)
 	}
@@ -271,6 +299,133 @@ func keyRevoke(ctx context.Context, args []string, out io.Writer, env authEnv) e
 	}
 	fmt.Fprintf(out, "Revoked key %q (id %s).\n", found.Name, found.ID)
 	return nil
+}
+
+// patternList is a repeatable -allow flag; each value may hold several
+// comma-separated patterns.
+type patternList []string
+
+func (p *patternList) String() string { return strings.Join(*p, ",") }
+
+func (p *patternList) Set(v string) error {
+	for _, part := range strings.Split(v, ",") {
+		*p = append(*p, strings.TrimSpace(part))
+	}
+	return nil
+}
+
+// findKey resolves ref as a key id first, then as a name.
+func findKey(keys []auth.Key, ref string) *auth.Key {
+	for i := range keys {
+		if keys[i].ID == ref {
+			return &keys[i]
+		}
+	}
+	for i := range keys {
+		if keys[i].Name == ref {
+			return &keys[i]
+		}
+	}
+	return nil
+}
+
+// keyAllow implements "auth key allow <id|name> [pattern ...|-clear]".
+func keyAllow(ctx context.Context, args []string, out io.Writer, env authEnv) error {
+	const usage = "usage: console auth key allow <id|name> [pattern ...|-clear]"
+	if len(args) == 1 && isHelp(args[0]) {
+		fmt.Fprint(out, authKeyUsage)
+		return nil
+	}
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return usagef("%s", usage)
+	}
+	ref := args[0]
+	var (
+		raw        patternList
+		clearList  bool
+		patternsOn bool // after "--", every argument is a pattern
+	)
+	for _, a := range args[1:] {
+		switch {
+		case patternsOn:
+			_ = raw.Set(a)
+		case a == "--":
+			patternsOn = true
+		case a == "-clear" || a == "--clear":
+			clearList = true
+		case a == "-h" || a == "--help":
+			fmt.Fprint(out, authKeyUsage)
+			return nil
+		case strings.HasPrefix(a, "-"):
+			return usagef("auth key allow: unknown flag %q (use -- before a pattern that starts with a dash)", a)
+		default:
+			_ = raw.Set(a)
+		}
+	}
+	if clearList && len(raw) > 0 {
+		return usagef("auth key allow: -clear cannot be combined with patterns")
+	}
+	patterns, err := auth.NormalizePatterns(raw)
+	if err != nil {
+		return usagef("%v", err)
+	}
+	ks, err := openKeys(env)
+	if err != nil {
+		return err
+	}
+	keys, err := ks.ListKeys(ctx)
+	if err != nil {
+		return fmt.Errorf("list keys: %w", err)
+	}
+	found := findKey(keys, ref)
+	if found == nil {
+		return fmt.Errorf("no key with id or name %q", ref)
+	}
+	if len(raw) == 0 && !clearList {
+		// Show the current list, one pattern per line.
+		for _, p := range found.IngestAllow {
+			fmt.Fprintln(out, p)
+		}
+		if len(found.IngestAllow) == 0 {
+			env.note("Key %q has no ingest allow-list.\n", found.Name)
+		}
+		return nil
+	}
+	res, err := auth.SetManagedIngestAllow(ctx, ks, found.ID, patterns, cliPrincipal, "", env.now())
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrAlreadyRevoked):
+			return fmt.Errorf("key %q is revoked", found.Name)
+		case errors.Is(err, auth.ErrNotFound):
+			return fmt.Errorf("no key with id or name %q", ref)
+		case errors.Is(err, auth.ErrInvalidKey):
+			return usagef("%s", strings.TrimPrefix(err.Error(), auth.ErrInvalidKey.Error()+": "))
+		}
+		return fmt.Errorf("set ingest allow-list: %w", err)
+	}
+	if res.AuditErr != nil {
+		return fmt.Errorf("allow-list set, but recording the audit event failed: %w", res.AuditErr)
+	}
+	if len(patterns) == 0 {
+		fmt.Fprintf(out, "Cleared the ingest allow-list of key %q (id %s).\n", found.Name, found.ID)
+		if found.Scope == auth.Ingest {
+			env.note("This key is now denied every ingest record.\n")
+		}
+		return nil
+	}
+	fmt.Fprintf(out, "Set the ingest allow-list of key %q (id %s): %s\n", found.Name, found.ID, strings.Join(patterns, ", "))
+	return nil
+}
+
+// allowCell renders the ALLOW column of "auth key list".
+func allowCell(k auth.Key) string {
+	switch {
+	case len(k.IngestAllow) > 0:
+		return strings.Join(k.IngestAllow, ",")
+	case k.Scope == auth.Ingest:
+		return "(none: ingest denied)"
+	}
+	return "-"
 }
 
 // rfc3339 renders t in UTC, or "-" when unset.
@@ -333,21 +488,24 @@ func keyList(ctx context.Context, args []string, out io.Writer, env authEnv) err
 			ExpiresAt  *string `json:"expires_at"`
 			LastUsedAt *string `json:"last_used_at"`
 			RevokedAt  *string `json:"revoked_at"`
+			// IngestAllow is always an array.
+			IngestAllow []string `json:"ingest_allow"`
 		}
 		rows := make([]row, 0, len(keys))
 		for _, k := range keys {
 			rows = append(rows, row{k.ID, k.Name, k.Scope.String(), keyStatus(k, now),
-				jsonTime(k.CreatedAt), jsonTime(k.ExpiresAt), jsonTime(k.LastUsedAt), jsonTime(k.RevokedAt)})
+				jsonTime(k.CreatedAt), jsonTime(k.ExpiresAt), jsonTime(k.LastUsedAt), jsonTime(k.RevokedAt),
+				append([]string{}, k.IngestAllow...)})
 		}
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
 		return enc.Encode(rows)
 	}
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tID\tSCOPE\tSTATUS\tCREATED\tEXPIRES\tLAST USED")
+	fmt.Fprintln(tw, "NAME\tID\tSCOPE\tSTATUS\tCREATED\tEXPIRES\tLAST USED\tALLOW")
 	for _, k := range keys {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", k.Name, k.ID, k.Scope, keyStatus(k, now),
-			rfc3339(k.CreatedAt), rfc3339(k.ExpiresAt), rfc3339(k.LastUsedAt))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", k.Name, k.ID, k.Scope, keyStatus(k, now),
+			rfc3339(k.CreatedAt), rfc3339(k.ExpiresAt), rfc3339(k.LastUsedAt), allowCell(k))
 	}
 	return tw.Flush()
 }
@@ -411,19 +569,20 @@ func auditList(ctx context.Context, args []string, out io.Writer, env authEnv) e
 			Principal string  `json:"principal"`
 			Action    string  `json:"action"`
 			Target    string  `json:"target"`
+			Detail    string  `json:"detail"`
 		}
 		rows := make([]row, 0, len(evs))
 		for _, e := range evs {
-			rows = append(rows, row{e.ID, jsonTime(e.At), e.Principal, e.Action, e.Target})
+			rows = append(rows, row{e.ID, jsonTime(e.At), e.Principal, e.Action, e.Target, e.Detail})
 		}
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
 		return enc.Encode(rows)
 	}
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "TIME\tPRINCIPAL\tACTION\tTARGET")
+	fmt.Fprintln(tw, "TIME\tPRINCIPAL\tACTION\tTARGET\tDETAIL")
 	for _, e := range evs {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", rfc3339(e.At), e.Principal, e.Action, e.Target)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", rfc3339(e.At), e.Principal, e.Action, e.Target, e.Detail)
 	}
 	return tw.Flush()
 }

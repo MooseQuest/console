@@ -43,6 +43,12 @@ type keyRow struct {
 	LastUsed, LastUsedISO string
 	Status, Dot           string
 	Active                bool
+	// Allow is the ingest allow-list, shown read-only. AllowNone marks an
+	// ingest key with an empty list (it denies every record); AllowNA marks a
+	// scope that cannot carry a list.
+	Allow     []string
+	AllowNone bool
+	AllowNA   bool
 }
 
 type createdNote struct{ Name, Scope, Token string }
@@ -170,7 +176,9 @@ func keyRows(keys []auth.Key, now time.Time) []keyRow {
 	rows := make([]keyRow, 0, len(keys))
 	for _, k := range keys {
 		v := newKeyView(k, now)
-		row := keyRow{ID: k.ID, Name: k.Name, Scope: v.Scope, Active: v.Status == "active"}
+		row := keyRow{ID: k.ID, Name: k.Name, Scope: v.Scope, Active: v.Status == "active", Allow: v.IngestAllow}
+		row.AllowNA = !k.Scope.Allows(auth.Ingest)
+		row.AllowNone = !row.AllowNA && len(v.IngestAllow) == 0 && k.Scope == auth.Ingest
 		row.Created, row.CreatedISO = fmtTime(k.CreatedAt)
 		row.Expires, row.ExpiresISO = fmtTime(k.ExpiresAt)
 		row.LastUsed, row.LastUsedISO = fmtTime(k.LastUsedAt)

@@ -17,6 +17,7 @@ import (
 	"github.com/moosequest/console/internal/core"
 	"github.com/moosequest/console/internal/obs"
 	"github.com/moosequest/console/internal/status"
+	"github.com/moosequest/console/internal/store"
 )
 
 // Limits for POST /api/ingest. The body cap is ingestBaseBodyBytes plus
@@ -62,18 +63,46 @@ type ingestRecord interface {
 	Seq() *uint64
 	// ObservedAt is the validated client observation time, if any.
 	ObservedAt() *time.Time
-	// Apply stores the record. applied is false for a duplicate.
-	Apply(ctx context.Context, e *status.Engine) (check core.Check, applied bool, err error)
+	// Apply stores the record. applied is false for a duplicate or a store
+	// no-op; appliedAt is the server time of the write when applied.
+	Apply(ctx context.Context, d ingestDeps) (appliedAt time.Time, applied bool, err error)
 }
 
-// recordKind decodes one record of a kind from its raw JSON.
+// ingestDeps is what a record may write to. Sessions is nil when the backend
+// has no session store.
+type ingestDeps struct {
+	Status     *status.Engine
+	Sessions   store.SessionStore
+	SessionSeq *sessionSeqs
+	Rec        obs.Recorder
+}
+
+// componentless is implemented by a record that is not a component: the
+// existence check (404) skips it.
+type componentless interface{ componentless() }
+
+// preflight is implemented by a record that needs a capability of the store.
+// A non-zero code rejects the whole batch before anything is applied.
+type preflight interface {
+	preflight(d ingestDeps) (code int, msg string)
+}
+
+// redactedStoreError is implemented by a record whose store error text may
+// contain field values, so the log line carries a fixed class instead.
+type redactedStoreError interface{ redactedStoreError() }
+
+// recordKind decodes one record of a kind from its raw JSON. fields is the
+// set of that kind's documented field names: a decode error names a field
+// only when it is in this set.
 type recordKind struct {
 	decode func(raw json.RawMessage) (ingestRecord, error)
+	fields map[string]bool
 }
 
-// ingestKinds is the kind registry. Only "result" exists today.
+// ingestKinds is the kind registry.
 var ingestKinds = map[string]recordKind{
-	"result": {decode: decodeResultRecord},
+	"result":  {decode: decodeResultRecord, fields: resultFieldNames},
+	"session": {decode: decodeSessionRecord, fields: sessionFieldNames},
 }
 
 func ingestKindNames() string {
@@ -124,26 +153,38 @@ func (r *resultRecord) Validate(now time.Time) error {
 	if err := status.ValidateIngest(core.HealthState(*r.State), r.Message, r.Values, r.Unit); err != nil {
 		return errors.New(clip(strings.TrimPrefix(err.Error(), status.ErrInvalidIngest.Error()+": "), ingestErrFieldBytes))
 	}
-	if r.ObservedAtRaw != nil {
-		t, err := time.Parse(time.RFC3339, *r.ObservedAtRaw)
-		if err != nil {
-			return errors.New("observed_at must be an RFC 3339 time")
-		}
-		if t.Before(now.Add(-ingestObservedPast)) || t.After(now.Add(ingestObservedFuture)) {
-			return fmt.Errorf("observed_at is outside the accepted window (%s ago to %s ahead)", ingestObservedPast, ingestObservedFuture)
-		}
-		t = t.UTC()
-		r.observed = &t
+	t, err := parseObservedAt(r.ObservedAtRaw, now)
+	if err != nil {
+		return err
 	}
+	r.observed = t
 	return nil
+}
+
+// parseObservedAt validates an optional observed_at against the server clock
+// and returns it in UTC. Shared by every kind.
+func parseObservedAt(raw *string, now time.Time) (*time.Time, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339, *raw)
+	if err != nil {
+		return nil, errors.New("observed_at must be an RFC 3339 time")
+	}
+	if t.Before(now.Add(-ingestObservedPast)) || t.After(now.Add(ingestObservedFuture)) {
+		return nil, fmt.Errorf("observed_at is outside the accepted window (%s ago to %s ahead)", ingestObservedPast, ingestObservedFuture)
+	}
+	t = t.UTC()
+	return &t, nil
 }
 
 func (r *resultRecord) AuthKey() string        { return r.Key }
 func (r *resultRecord) Seq() *uint64           { return r.SeqN }
 func (r *resultRecord) ObservedAt() *time.Time { return r.observed }
 
-func (r *resultRecord) Apply(ctx context.Context, e *status.Engine) (core.Check, bool, error) {
-	return e.IngestAt(ctx, r.Key, core.HealthState(*r.State), r.Message, r.Values, r.Unit, r.SeqN, r.observed)
+func (r *resultRecord) Apply(ctx context.Context, d ingestDeps) (time.Time, bool, error) {
+	check, applied, err := d.Status.IngestAt(ctx, r.Key, core.HealthState(*r.State), r.Message, r.Values, r.Unit, r.SeqN, r.observed)
+	return check.CheckedAt, applied, err
 }
 
 // validIngestKey rejects control characters, which have no business in a
@@ -297,6 +338,16 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		recs[i] = rc
 	}
 
+	deps := ingestDeps{Status: s.app.Status, Sessions: s.app.Sessions, SessionSeq: s.sessionSeqs, Rec: rec}
+	for _, rc := range recs {
+		if pf, ok := rc.(preflight); ok {
+			if code, msg := pf.preflight(deps); code != 0 {
+				reject(code, n, msg)
+				return
+			}
+		}
+	}
+
 	keys := make([]string, n)
 	for i, rc := range recs {
 		keys[i] = rc.AuthKey()
@@ -311,7 +362,14 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	missing, err := s.app.Status.HasComponents(r.Context(), keys)
+	// Only records that are components need to exist.
+	compKeys := make([]string, 0, n)
+	for i, rc := range recs {
+		if _, free := rc.(componentless); !free {
+			compKeys = append(compKeys, keys[i])
+		}
+	}
+	missing, err := s.app.Status.HasComponents(r.Context(), compKeys)
 	if err != nil {
 		s.log.Error("ingest lookup failed", "request_id", RequestID(r.Context()))
 		reject(http.StatusInternalServerError, n, "internal error")
@@ -325,9 +383,13 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 
 	results := make([]ingestResult, 0, n)
 	for i, rc := range recs {
-		check, applied, err := rc.Apply(r.Context(), s.app.Status)
+		appliedAt, applied, err := rc.Apply(r.Context(), deps)
 		if err != nil {
-			s.log.Error("ingest store error", "index", i, "err", err.Error(), "request_id", RequestID(r.Context()))
+			if _, redact := rc.(redactedStoreError); redact {
+				s.log.Error("ingest store error", "index", i, "class", "store", "request_id", RequestID(r.Context()))
+			} else {
+				s.log.Error("ingest store error", "index", i, "err", err.Error(), "request_id", RequestID(r.Context()))
+			}
 			results = append(results, ingestResult{Index: i, Key: keys[i], Outcome: outcomeFailed})
 			for j := i + 1; j < n; j++ {
 				results = append(results, ingestResult{Index: j, Key: keys[j], Outcome: outcomeNotAttempted})
@@ -339,7 +401,7 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		res := ingestResult{Index: i, Key: keys[i], Outcome: outcomeDuplicate, ObservedAt: rc.ObservedAt()}
 		if applied {
 			res.Outcome = outcomeApplied
-			t := check.CheckedAt
+			t := appliedAt
 			res.CheckedAt = &t
 			l.applied++
 		} else {
@@ -382,7 +444,7 @@ func decodeRecord(raw json.RawMessage) (ingestRecord, error) {
 	}
 	rc, err := k.decode(raw)
 	if err != nil {
-		return nil, describeDecodeError(err)
+		return nil, describeDecodeError(err, k.fields)
 	}
 	return rc, nil
 }
@@ -394,21 +456,21 @@ func decodeStrict(raw json.RawMessage, dst any) error {
 	return dec.Decode(dst)
 }
 
-// describeDecodeError turns a decoding error into text that names a field but
-// never echoes a value.
-// recordFields are the documented record fields. An error names a field only
-// when it is one of these, so error text never repeats a name the client made
-// up (an unknown field, or a key inside values).
-var recordFields = map[string]bool{
+// resultFieldNames are the documented fields of a result record. An error
+// names a field only when it belongs to the record's kind, so error text never
+// repeats a name the client made up (an unknown field, or a key inside values).
+var resultFieldNames = map[string]bool{
 	"kind": true, "key": true, "state": true, "message": true,
 	"values": true, "unit": true, "seq": true, "observed_at": true,
 }
 
-func describeDecodeError(err error) error {
+// describeDecodeError turns a decoding error into text that names a field of
+// the kind (fields) but never echoes a value.
+func describeDecodeError(err error, fields map[string]bool) error {
 	var ute *json.UnmarshalTypeError
 	if errors.As(err, &ute) && ute.Field != "" {
 		top, _, _ := strings.Cut(ute.Field, ".")
-		if recordFields[top] {
+		if fields[top] {
 			return fmt.Errorf("field %q has the wrong type", top)
 		}
 		return errors.New("a field has the wrong type")

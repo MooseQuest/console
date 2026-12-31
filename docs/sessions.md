@@ -126,8 +126,11 @@ the page match the Status page.
   `501`; the API keeps its `501`.
 - **Privacy.** `name`, `repo`, `worktree` and the other session strings are
   untrusted text: they are HTML-escaped, shown only in the page body, and never
-  put in an id, a link, a `<title>`, a log line or a metric label. Ids come from
-  one injective encoder shared with the Status page. A read failure answers a
+  put in an id, a link, a `<title>`, a log line or a metric label. The machine
+  name and session id do appear in element ids and in-page `#` links, but only
+  in the encoded form made by one injective encoder shared with the Status page
+  (letters, digits and `-`, with every other byte escaped); each kind of id has
+  its own prefix, so ids stay unique across machines and sessions. A read failure answers a
   fixed message (`500`) and logs only a request id and the class `store`.
 
 ## Attention rollup

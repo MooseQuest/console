@@ -154,7 +154,7 @@ func TestSessionsPageDefault(t *testing.T) {
 	body := e.page(t)
 
 	idx(t, body, "<h1>Sessions</h1>", `<h2 id="need-h">Needs you (2)</h2>`, `<h2 id="machines-h">Machines (2)</h2>`,
-		`<h3 id="machine-machine-a-h"`, `<h3 id="machine-machine-b-h"`)
+		`<h3 id="machinehead-machine-a"`, `<h3 id="machinehead-machine-b"`)
 	has(t, body, "<title>Console — Sessions</title>",
 		`<a href="/sessions" class="active" aria-current="page">Sessions</a>`,
 		`hx-get="/sessions/fragment"`, `hx-trigger="every 30s, focus from:window"`,
@@ -273,7 +273,7 @@ func TestSessionsMachineOrder(t *testing.T) {
 	)
 	e.refresh(t, "alpha", "bravo", "charlie", "delta")
 	body := e.page(t)
-	idx(t, body, `<h3 id="machine-bravo-h"`, `<h3 id="machine-delta-h"`, `<h3 id="machine-alpha-h"`, `<h3 id="machine-charlie-h"`)
+	idx(t, body, `<h3 id="machinehead-bravo"`, `<h3 id="machinehead-delta"`, `<h3 id="machinehead-alpha"`, `<h3 id="machinehead-charlie"`)
 }
 
 // Mockup 07: caps and truncation notes.
@@ -538,7 +538,9 @@ func TestSessionsIDsSafeUniqueAndInjective(t *testing.T) {
 	}
 	// Machines are shaped by core validation at ingest; the page must stay safe
 	// even for names that validation would refuse (a hand-edited database).
-	for _, m := range []string{"m.dot", "m-dot", "m_dot", "m/slash", "m:colon"} {
+	// "aa" and "aa-h" once collided: the heading id of one was the section id
+	// of the other.
+	for _, m := range []string{"m.dot", "m-dot", "m_dot", "m/slash", "m:colon", "aa", "aa-h"} {
 		e.seed(t, sessRow(m, "s", core.SessionWorking, ago(time.Second)))
 	}
 	for _, path := range []string{"/sessions", "/sessions/fragment"} {

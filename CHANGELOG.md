@@ -152,6 +152,11 @@ agent_sessions` is optional).
   `unit` when checks cross the plugin boundary. Status plugins that have not
   been rebuilt simply emit none.
 
+### Security
+- `console serve` no longer prints the database password in its startup
+  line. A Postgres URL's password and password query parameters, and a
+  key/value DSN's `password=`, now show as `xxxxx`.
+
 ## [0.9.0] - 2026-12-30
 
 Existing SQLite and Postgres databases gain two columns on first start. No

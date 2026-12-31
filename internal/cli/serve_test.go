@@ -90,3 +90,27 @@ func TestServeRejectsBadAuditRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestDisplayDBRedactsCredentials(t *testing.T) {
+	const secret = "s3cr3t-Pa55"
+	cases := []struct{ in, want string }{
+		{"", ":memory:"},
+		{"/var/lib/console/console.db", "/var/lib/console/console.db"},
+		{"file:console.db?_pragma=busy_timeout(5000)", "file:console.db?_pragma=busy_timeout(5000)"},
+		{"postgres://console:" + secret + "@db.internal:5432/console?sslmode=require", "postgres://console:xxxxx@db.internal:5432/console?sslmode=require"},
+		{"postgres://console@db.internal/console", "postgres://console@db.internal/console"},
+		{"postgres://db.internal/console?user=console&password=" + secret, "postgres://db.internal/console?password=xxxxx&user=console"},
+		{"host=db.internal user=console password=" + secret + " dbname=console", "host=db.internal user=console password=xxxxx dbname=console"},
+		{"host=db.internal password='" + secret + " x' dbname=console", "host=db.internal password=xxxxx dbname=console"},
+		{"host=db.internal PASSWORD = " + secret, "host=db.internal PASSWORD = xxxxx"},
+	}
+	for _, c := range cases {
+		got := displayDB(c.in)
+		if got != c.want {
+			t.Errorf("displayDB(%q) = %q, want %q", c.in, got, c.want)
+		}
+		if strings.Contains(got, secret) {
+			t.Errorf("displayDB(%q) leaks the password: %q", c.in, got)
+		}
+	}
+}

@@ -1,32 +1,51 @@
 {{define "status"}}{{template "base" .}}{{end}}
 
 {{define "content"}}
-  <section class="panel">
-    <h2>Components</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Component</th>
-          <th>State</th>
-          <th>Latency</th>
-          <th>Last checked</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range .Components}}
-          {{template "component-row" .}}
-        {{else}}
-        <tr><td colspan="5" class="muted">No components yet.</td></tr>
-        {{end}}
-      </tbody>
-    </table>
+  <section class="panel" aria-labelledby="components-h">
+    <h2 id="components-h">Components</h2>
+    <div id="component-groups">
+      {{range .Groups}}{{template "group-section" .}}{{else}}
+      <div class="panel-empty">
+        <p>No components yet.</p>
+        <p class="muted">Add one with the API (POST /api/components) or see the Status docs.</p>
+      </div>
+      {{end}}
+    </div>
   </section>
 {{end}}
 
-{{/* component-row is the htmx-swappable <tr> for a single component. "Check now"
-     posts to /status/{key}/check and swaps the refreshed row in place. The data
-     is a componentView (see ui.go). */}}
+{{/* group-section is one self-contained, htmx-swappable section: header band
+     with worst-state summary, then the table. Data is a groupView (see ui.go).
+     "Check now" swaps the whole section so the summary never goes stale. */}}
+{{define "group-section"}}
+<section class="group" id="group-{{.Slug}}"{{if .Headless}} aria-label="Components"{{else}} aria-labelledby="group-{{.Slug}}-h"{{end}}>
+  {{if not .Headless}}
+  <div class="group-head">
+    <h3 id="group-{{.Slug}}-h"{{if .Ungrouped}} class="ungrouped"{{end}}>{{.Name}}</h3>
+    <span class="group-summary"><span class="dot {{.Worst.String}}"></span><span class="state-label">{{.Worst.String}}</span>{{if .Counts}} · {{.Counts}}{{end}}</span>
+    <span class="group-count">{{.Count}} {{.Plural}}</span>
+  </div>
+  {{end}}
+  <table{{if not .Headless}} aria-labelledby="group-{{.Slug}}-h"{{end}}>
+    <thead>
+      <tr>
+        <th>Component</th>
+        <th>State</th>
+        <th class="num">Latency</th>
+        <th>Last checked</th>
+        <th><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}{{template "component-row" .}}{{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+{{/* component-row is one <tr> inside a group-section. "Check now" posts to
+     /status/{key}/check and swaps the enclosing section. The data is a
+     componentView (see ui.go). */}}
 {{define "component-row"}}
 <tr id="component-{{.Key}}">
   <td>
@@ -39,13 +58,14 @@
     {{if .HasCheck}}<div class="muted">last reported: {{.LastState.String}}</div>{{end}}
     {{else}}<span class="state-label">{{.State.String}}</span>{{end}}
   </td>
-  <td>{{if .HasCheck}}{{.Latency}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td class="num">{{if .HasCheck}}{{.Latency}}{{else}}<span class="muted">—</span>{{end}}</td>
   <td>{{if .HasCheck}}{{.CheckedAt}}{{else}}<span class="muted">never</span>{{end}}</td>
   <td class="right">
-    {{if not .Push}}<button class="btn"
+    {{if not .Push}}<button class="btn" id="check-{{.Key}}"
             hx-post="/status/{{.Key}}/check"
-            hx-target="#component-{{.Key}}"
-            hx-swap="outerHTML">Check now</button>{{end}}
+            hx-target="closest section.group"
+            hx-swap="outerHTML"
+            hx-disabled-elt="this">Check now<span class="sr-only"> {{.Key}}</span></button>{{end}}
   </td>
 </tr>
 {{end}}

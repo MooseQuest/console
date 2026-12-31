@@ -2,7 +2,10 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/moosequest/console/internal/auth"
@@ -129,6 +132,7 @@ func (s *Server) handleToggleFlag(w http.ResponseWriter, r *http.Request) {
 type componentView struct {
 	Key       string
 	Name      string
+	Group     string
 	State     core.HealthState
 	Latency   time.Duration
 	CheckedAt time.Time
@@ -146,6 +150,146 @@ type componentView struct {
 type statusData struct {
 	pageData
 	Components []componentView
+	// Groups is Components bucketed into sections in the fixed order described
+	// in docs/status.md.
+	Groups []groupView
+}
+
+// groupView is one section of the Status page: a named group (or the trailing
+// Ungrouped bucket) with its rows and worst-state summary.
+type groupView struct {
+	// Slug builds the section id ("group-"+Slug) and heading id; Ungrouped is
+	// "-none", which no real group can produce.
+	Slug      string
+	Name      string
+	Ungrouped bool
+	// Headless is true when no component has a group at all: the page renders
+	// one section without a header, as it did before groups existed.
+	Headless bool
+	Worst    core.HealthState
+	// Counts lists per-state totals ("1 degraded, 2 operational"); empty unless
+	// the states are mixed.
+	Counts string
+	Count  int
+	Rows   []componentView
+}
+
+// Plural returns "component" or "components" for the section count.
+func (g groupView) Plural() string {
+	if g.Count == 1 {
+		return "component"
+	}
+	return "components"
+}
+
+// severity ranks states for the worst-state rule shared with Snapshot: down >
+// degraded > operational, with unknown below operational.
+func severity(s core.HealthState) int {
+	if s == core.StateUnknown {
+		return -1
+	}
+	return int(s)
+}
+
+// groupComponents buckets views by trimmed Group. Named groups sort by
+// lower-cased name with raw byte order as tie-break; Ungrouped (empty or
+// whitespace-only) is always last. Rows sort by Key. It is pure, so output is
+// identical for identical input.
+func groupComponents(views []componentView) []groupView {
+	buckets := map[string][]componentView{}
+	var none []componentView
+	for _, v := range views {
+		name := strings.TrimSpace(v.Group)
+		if name == "" {
+			none = append(none, v)
+			continue
+		}
+		buckets[name] = append(buckets[name], v)
+	}
+	names := make([]string, 0, len(buckets))
+	for n := range buckets {
+		names = append(names, n)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		li, lj := strings.ToLower(names[i]), strings.ToLower(names[j])
+		if li != lj {
+			return li < lj
+		}
+		return names[i] < names[j]
+	})
+
+	used := map[string]bool{"-none": true}
+	out := make([]groupView, 0, len(names)+1)
+	for _, n := range names {
+		g := newGroupView(n, buckets[n])
+		g.Slug = uniqueSlug(slugify(n), used)
+		out = append(out, g)
+	}
+	if len(none) > 0 {
+		g := newGroupView("Ungrouped", none)
+		g.Slug, g.Ungrouped = "-none", true
+		g.Headless = len(out) == 0
+		out = append(out, g)
+	}
+	return out
+}
+
+func newGroupView(name string, rows []componentView) groupView {
+	rows = append([]componentView(nil), rows...)
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Key < rows[j].Key })
+	g := groupView{Name: name, Rows: rows, Count: len(rows), Worst: rows[0].State}
+	tally := map[core.HealthState]int{}
+	for _, r := range rows {
+		tally[r.State]++
+		if severity(r.State) > severity(g.Worst) {
+			g.Worst = r.State
+		}
+	}
+	if len(tally) > 1 {
+		states := make([]core.HealthState, 0, len(tally))
+		for st := range tally {
+			states = append(states, st)
+		}
+		sort.Slice(states, func(i, j int) bool { return severity(states[i]) > severity(states[j]) })
+		parts := make([]string, 0, len(states))
+		for _, st := range states {
+			parts = append(parts, fmt.Sprintf("%d %s", tally[st], st.String()))
+		}
+		g.Counts = strings.Join(parts, ", ")
+	}
+	return g
+}
+
+// slugify lower-cases s and collapses runs of non [a-z0-9] bytes to "-",
+// trimmed; an empty result falls back to "x".
+func slugify(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			dash = false
+			b.WriteRune(r)
+		} else {
+			dash = true
+		}
+	}
+	if b.Len() == 0 {
+		return "x"
+	}
+	return b.String()
+}
+
+// uniqueSlug appends -2, -3, ... in sort order until the slug is unused.
+func uniqueSlug(slug string, used map[string]bool) string {
+	cand := slug
+	for i := 2; used[cand]; i++ {
+		cand = fmt.Sprintf("%s-%d", slug, i)
+	}
+	used[cand] = true
+	return cand
 }
 
 // handleStatusPage renders the components table with each component's latest
@@ -165,10 +309,12 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "status", "status.html", statusData{
 		pageData:   s.page(r, "Status", "status"),
 		Components: views,
+		Groups:     groupComponents(views),
 	})
 }
 
-// handleCheckComponentUI runs a check and returns the updated row partial.
+// handleCheckComponentUI runs a check and returns the refreshed group-section
+// partial for the component's group, so the section summary never goes stale.
 func (s *Server) handleCheckComponentUI(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	comp, err := s.app.Status.GetComponent(ctx, r.PathValue("key"))
@@ -177,11 +323,32 @@ func (s *Server) handleCheckComponentUI(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	check := s.app.Status.Run(ctx, comp)
-	if comp.Provider == core.ProviderPush {
-		s.renderPartial(w, "component-row", "status.html", s.componentViewFor(r, comp))
+	all, err := s.app.Status.ListComponents(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "component-row", "status.html", viewOf(comp, check, true))
+	views := make([]componentView, 0, len(all))
+	for _, c := range all {
+		if c.Key == comp.Key {
+			if comp.Provider == core.ProviderPush {
+				views = append(views, s.componentViewFor(r, c))
+			} else {
+				views = append(views, viewOf(c, check, true))
+			}
+			continue
+		}
+		views = append(views, s.componentViewFor(r, c))
+	}
+	for _, g := range groupComponents(views) {
+		for _, row := range g.Rows {
+			if row.Key == comp.Key {
+				s.renderPartial(w, "group-section", "status.html", g)
+				return
+			}
+		}
+	}
+	http.Error(w, "component not found", http.StatusNotFound)
 }
 
 // viewOf builds the table view from a component and its effective check.
@@ -189,6 +356,7 @@ func viewOf(comp core.Component, check core.Check, hasCheck bool) componentView 
 	v := componentView{
 		Key:       comp.Key,
 		Name:      comp.Name,
+		Group:     comp.Group,
 		State:     check.State,
 		Latency:   check.Latency,
 		CheckedAt: check.CheckedAt,

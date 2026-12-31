@@ -5,6 +5,7 @@ health up into a single snapshot suitable for a status page or the dashboard
 overview.
 
 - [Components](#components)
+- [Dashboard grouping](#dashboard-grouping)
 - [Providers](#providers)
 - [The http provider](#the-http-provider)
 - [The cloudflare-workers provider](#the-cloudflare-workers-provider)
@@ -28,6 +29,23 @@ config map the provider interprets.
   "config": { "url": "https://example.com/health" }
 }
 ```
+
+### Dashboard grouping
+
+The dashboard's Status page shows components in one section per `group`. The
+order is fixed so the page does not shuffle between requests:
+
+- A group name is the component's `group` with surrounding whitespace trimmed.
+  An empty or whitespace-only group means ungrouped.
+- Named groups sort case-insensitively A to Z (`api` before `Platform`); names
+  that differ only by case keep raw byte order and stay separate sections.
+- An **Ungrouped** section is always last. If no component has a group, the
+  page shows a single table without a section header.
+- Rows inside a section sort by component key, never by state, so rows do not
+  move when health changes.
+- Each section header shows the worst state in the section, using the same
+  rule as [snapshot aggregation](#snapshot-aggregation) (a stale push component
+  counts as its stale state), plus per-state counts when states are mixed.
 
 ## Providers
 

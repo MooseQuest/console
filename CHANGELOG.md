@@ -18,6 +18,14 @@ values. Rolling back needs no data change.
   /api/health`, the MCP health tools and the dashboard show the component as
   stale, with the new `stale` and `last_state` fields. The Status and Overview
   pages show `stale (down)` or `stale (degraded)` as text.
+- `console serve` notifies when a push component goes stale and when it
+  recovers, using the existing `component_down`, `component_degraded` and
+  `component_recovered` events (stale messages start with `stale:`). It sweeps
+  every `CONSOLE_STALE_SWEEP_INTERVAL` (default `30s`, `0` turns it off), sends
+  nothing for one interval after startup, and keeps no state in the database.
+  Run it on one replica only. Failed sweeps count in
+  `console_notify_sent_total{sink="stale_sweeper",outcome="error"}`. See
+  [status](docs/status.md#stale-notifications).
 - A check can carry structured numeric `values` (up to 16 named entries) and a
   single `unit`. Push them with `POST /api/components/{key}/result`; status
   providers and status plugins can return them too. They appear in

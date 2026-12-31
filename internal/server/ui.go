@@ -136,7 +136,11 @@ type componentView struct {
 	State     core.HealthState
 	Latency   time.Duration
 	CheckedAt time.Time
-	HasCheck  bool
+	// CheckedAtText is the short on-screen form (statusTimeLayout, UTC);
+	// CheckedAtISO is the full RFC 3339 value for <time datetime> and title.
+	CheckedAtText string
+	CheckedAtISO  string
+	HasCheck      bool
 	// Stale and LastState mirror core.Check: a push component past its
 	// stale_after shows its stale state with the last pushed state alongside.
 	Stale     bool
@@ -351,6 +355,10 @@ func (s *Server) handleCheckComponentUI(w http.ResponseWriter, r *http.Request) 
 	http.Error(w, "component not found", http.StatusNotFound)
 }
 
+// statusTimeLayout is the Last checked column format: second precision, UTC,
+// no fractional seconds or monotonic noise, one line at 1280 px.
+const statusTimeLayout = "2006-01-02 15:04:05 UTC"
+
 // viewOf builds the table view from a component and its effective check.
 func viewOf(comp core.Component, check core.Check, hasCheck bool) componentView {
 	v := componentView{
@@ -363,6 +371,10 @@ func viewOf(comp core.Component, check core.Check, hasCheck bool) componentView 
 		HasCheck:  hasCheck,
 		Stale:     check.Stale,
 		Push:      comp.Provider == core.ProviderPush,
+	}
+	if hasCheck {
+		v.CheckedAtText = check.CheckedAt.UTC().Format(statusTimeLayout)
+		v.CheckedAtISO = check.CheckedAt.UTC().Format(time.RFC3339)
 	}
 	if check.LastState != nil {
 		v.LastState = *check.LastState

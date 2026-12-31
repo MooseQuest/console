@@ -59,13 +59,13 @@
     {{else}}<span class="state-label">{{.State.String}}</span>{{end}}
   </td>
   <td class="num">{{if .HasCheck}}{{.Latency}}{{else}}<span class="muted">—</span>{{end}}</td>
-  <td>{{if .HasCheck}}{{.CheckedAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+  <td>{{if .HasCheck}}<time datetime="{{.CheckedAtISO}}" title="{{.CheckedAtISO}}">{{.CheckedAtText}}</time>{{else}}<span class="muted">never</span>{{end}}</td>
   <td class="right">
     {{if not .Push}}<button class="btn" id="check-{{.Key}}"
             hx-post="/status/{{.Key}}/check"
             hx-target="closest section.group"
             hx-swap="outerHTML"
-            hx-disabled-elt="this">Check now<span class="sr-only"> {{.Key}}</span></button>{{end}}
+            hx-sync="this:drop">Check now<span class="sr-only"> {{.Key}}</span></button>{{end}}
   </td>
 </tr>
 {{end}}

@@ -303,7 +303,7 @@ func readAll(t *testing.T, resp *http.Response) string {
 
 func TestPushResult(t *testing.T) {
 	srv, a := newTestServer(t)
-	resp := do(t, http.MethodPost, srv.URL+"/api/components", core.Component{Key: "job.nightly", Name: "Nightly", Provider: "push"})
+	resp := do(t, http.MethodPost, srv.URL+"/api/components", core.Component{Key: "job.nightly", Name: "Nightly", Provider: "push", Config: map[string]string{"stale_after": "1h"}})
 	resp.Body.Close()
 	url := srv.URL + "/api/components/job.nightly/result"
 
@@ -373,7 +373,7 @@ func TestPushResult(t *testing.T) {
 
 func TestPushResultValues(t *testing.T) {
 	srv, a := newTestServer(t)
-	resp := do(t, http.MethodPost, srv.URL+"/api/components", core.Component{Key: "q", Name: "Queue", Provider: "push"})
+	resp := do(t, http.MethodPost, srv.URL+"/api/components", core.Component{Key: "q", Name: "Queue", Provider: "push", Config: map[string]string{"stale_after": "1h"}})
 	resp.Body.Close()
 	url := srv.URL + "/api/components/q/result"
 
@@ -481,5 +481,76 @@ func TestComponentGroupAndLabelsOptional(t *testing.T) {
 	raw := readAll(t, do(t, http.MethodGet, srv.URL+"/api/components/old", nil))
 	if strings.Contains(raw, `"group"`) || strings.Contains(raw, `"labels"`) {
 		t.Fatalf("absent fields leaked into response: %s", raw)
+	}
+}
+
+func TestCreatePushComponentValidation(t *testing.T) {
+	srv, _ := newTestServer(t)
+	cases := []struct {
+		name string
+		cfg  map[string]string
+		want int
+	}{
+		{"missing", nil, http.StatusBadRequest},
+		{"invalid", map[string]string{"stale_after": "abc"}, http.StatusBadRequest},
+		{"bad state", map[string]string{"stale_after": "1h", "stale_state": "up"}, http.StatusBadRequest},
+		{"valid", map[string]string{"stale_after": "1h", "stale_state": "degraded"}, http.StatusCreated},
+	}
+	for _, c := range cases {
+		resp := do(t, http.MethodPost, srv.URL+"/api/components", core.Component{Key: "job-" + strings.ReplaceAll(c.name, " ", "-"), Provider: "push", Config: c.cfg})
+		resp.Body.Close()
+		if resp.StatusCode != c.want {
+			t.Errorf("%s: got %d, want %d", c.name, resp.StatusCode, c.want)
+		}
+	}
+}
+
+func staleJob(t *testing.T) (*httptest.Server, *app.App) {
+	t.Helper()
+	srv, a := newTestServer(t)
+	resp := do(t, http.MethodPost, srv.URL+"/api/components", core.Component{Key: "job.nightly", Name: "Nightly", Provider: "push", Config: map[string]string{"stale_after": "1h"}})
+	resp.Body.Close()
+	err := a.Store.RecordCheck(context.Background(), core.Check{Component: "job.nightly", State: core.StateOperational, Message: "ok", CheckedAt: time.Now().UTC().Add(-3 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv, a
+}
+
+func TestHealthJSONStaleFields(t *testing.T) {
+	srv, _ := staleJob(t)
+	var h struct {
+		State      int `json:"state"`
+		Components []struct {
+			Component string `json:"component"`
+			State     int    `json:"state"`
+			Stale     bool   `json:"stale"`
+			LastState *int   `json:"last_state"`
+		} `json:"components"`
+	}
+	decodeBody(t, do(t, http.MethodGet, srv.URL+"/api/health", nil), &h)
+	if h.State != int(core.StateDown) || len(h.Components) != 1 {
+		t.Fatalf("health = %+v", h)
+	}
+	c := h.Components[0]
+	if !c.Stale || c.State != int(core.StateDown) || c.LastState == nil || *c.LastState != int(core.StateOperational) {
+		t.Fatalf("component = %+v", c)
+	}
+}
+
+func TestStatusPageShowsStale(t *testing.T) {
+	srv, _ := staleJob(t)
+	for _, path := range []string{"/status", "/"} {
+		resp := do(t, http.MethodGet, srv.URL+path, nil)
+		body := readAll(t, resp)
+		if !strings.Contains(body, "stale (down)") || !strings.Contains(body, "dot down stale") {
+			t.Errorf("%s: missing stale marker:\n%s", path, body)
+		}
+		if strings.Contains(body, "dot operational") {
+			t.Errorf("%s: stale row shows operational dot", path)
+		}
+		if strings.Contains(body, "Check now") {
+			t.Errorf("%s: push row has Check now button", path)
+		}
 	}
 }

@@ -71,10 +71,20 @@ type checkView struct {
 	CheckedAt time.Time          `json:"checked_at"`
 	Values    map[string]float64 `json:"values,omitempty"`
 	Unit      string             `json:"unit,omitempty"`
+	// Stale and LastState pass through core.Check's computed staleness.
+	Stale     bool    `json:"stale"`
+	LastState *string `json:"last_state,omitempty"`
 }
 
 func viewCheck(c core.Check) checkView {
+	var last *string
+	if c.LastState != nil {
+		l := c.LastState.String()
+		last = &l
+	}
 	return checkView{
+		Stale:     c.Stale,
+		LastState: last,
 		Component: c.Component,
 		State:     c.State.String(),
 		Message:   c.Message,

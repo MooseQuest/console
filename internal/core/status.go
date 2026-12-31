@@ -62,6 +62,13 @@ type Check struct {
 	// Unit is the single unit shared by every entry in Values. It is empty
 	// whenever Values is empty.
 	Unit string `json:"unit,omitempty"`
+
+	// Stale and LastState are computed by EvaluateStale on read and are never
+	// stored. Stale is true when a push component has gone silent for longer
+	// than its stale_after; State then holds the configured stale state and
+	// LastState the last state the component pushed.
+	Stale     bool         `json:"stale"`
+	LastState *HealthState `json:"last_state,omitempty"`
 }
 
 // Health is an aggregate snapshot across components, suitable for a status page

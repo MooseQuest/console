@@ -133,6 +133,37 @@ State mapping (error rate = errors / requests over the window):
 }
 ```
 
+## The push provider
+
+A component with `provider: push` is never probed. A job reports its own state
+with `POST /api/components/{key}/result`, and Console marks the component stale
+when the reports stop.
+
+| Config key | Required | Meaning |
+|---|---|---|
+| `stale_after` | yes | Go duration (`15m`, `26h`). Must be greater than zero. |
+| `stale_state` | no | State shown while stale: `degraded` or `down` (default `down`, case-sensitive). |
+
+```bash
+curl -X POST localhost:8080/api/components \
+  -d '{"key":"example.service","name":"Example service","provider":"push","config":{"stale_after":"1h","stale_state":"degraded"}}'
+```
+
+Creating or updating a push component without a valid `stale_after` returns `400`.
+
+When more than `stale_after` has passed since the last pushed result (or since
+the component was created, if it never pushed), the component is stale. The
+server clock decides; the comparison is strictly greater than. A stale component
+reports `state` equal to `stale_state`, `stale: true`, and `last_state`, the last
+state it pushed. Its message becomes `stale: no result for <elapsed>`. A
+component that has not yet pushed and is still inside its window is `unknown`
+with `stale: false`. A new push clears the stale state.
+
+`console status check` and the "Check now" API return the evaluated state for a
+push component and record nothing, so they cannot overwrite a pushed result. The
+dashboard hides "Check now" for push components and shows `stale (down)` or
+`stale (degraded)` as text next to a hollow dot.
+
 ## Checks and health states
 
 A **check** is one point-in-time observation:

@@ -24,6 +24,9 @@ type Engine struct {
 	// emit, when set, receives an Event on a meaningful health transition. It is
 	// optional: nil disables emission (and the extra read it requires).
 	emit func(core.Event)
+
+	// now is the server clock used to evaluate staleness; tests override it.
+	now func() time.Time
 }
 
 // SetEmitter installs an event sink (e.g. a notify.Dispatcher's Emit). Passing
@@ -36,6 +39,7 @@ func New(comps store.ComponentStore, checks store.CheckStore, providers ...Provi
 		comps:     comps,
 		checks:    checks,
 		providers: make(map[string]Provider, len(providers)),
+		now:       time.Now,
 	}
 	for _, p := range providers {
 		e.Register(p)
@@ -62,6 +66,9 @@ func (e *Engine) provider(name string) (Provider, bool) {
 
 // CreateComponent persists a new component.
 func (e *Engine) CreateComponent(ctx context.Context, c core.Component) error {
+	if err := core.ValidateComponent(c); err != nil {
+		return err
+	}
 	return e.comps.CreateComponent(ctx, c)
 }
 
@@ -84,6 +91,9 @@ func (e *Engine) UpdateComponent(ctx context.Context, c core.Component) error {
 		return err
 	}
 	c.Config = core.MergeSecretConfig(stored.Config, c.Config)
+	if err := core.ValidateComponent(c); err != nil {
+		return err
+	}
 	return e.comps.UpdateComponent(ctx, c)
 }
 
@@ -96,6 +106,11 @@ func (e *Engine) DeleteComponent(ctx context.Context, key string) error {
 // result, and returns it. If the provider is unknown the result is a
 // StateUnknown check; it is still recorded so the snapshot reflects reality.
 func (e *Engine) Run(ctx context.Context, comp core.Component) core.Check {
+	if comp.Provider == core.ProviderPush {
+		// Push components are never probed and nothing is recorded, so a manual
+		// check cannot overwrite a pushed result.
+		return e.Evaluate(ctx, comp)
+	}
 	prevState := e.prevState(ctx, comp.Key)
 
 	var check core.Check
@@ -235,7 +250,8 @@ func transitionEvent(et core.EventType, comp core.Component, prev core.HealthSta
 	}
 }
 
-// RunAll checks every component and returns the resulting checks. Components
+// RunAll checks every pull component and returns the resulting checks. Push
+// components are skipped. Components
 // are probed concurrently; an error is returned only if listing fails.
 func (e *Engine) RunAll(ctx context.Context) ([]core.Check, error) {
 	comps, err := e.comps.ListComponents(ctx)
@@ -254,34 +270,79 @@ func (e *Engine) RunAll(ctx context.Context) ([]core.Check, error) {
 		go func(i int, comp core.Component) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			if comp.Provider == core.ProviderPush {
+				return
+			}
 			checks[i] = e.Run(ctx, comp)
 		}(i, comp)
 	}
 	wg.Wait()
-	return checks, nil
+	out := checks[:0]
+	for i, c := range checks {
+		if comps[i].Provider != core.ProviderPush {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 // maxConcurrentChecks caps how many components RunAll probes at once.
 const maxConcurrentChecks = 16
 
-// Snapshot reads the latest check per component and aggregates them into a
-// core.Health.
+// Evaluate returns the effective check for one component: its latest stored
+// check passed through core.EvaluateStale with the engine clock. A store read
+// error is treated like no check yet, as the dashboard always has.
+func (e *Engine) Evaluate(ctx context.Context, comp core.Component) core.Check {
+	var latest *core.Check
+	if c, err := e.checks.LatestCheck(ctx, comp.Key); err == nil {
+		latest = &c
+	}
+	return core.EvaluateStale(comp, latest, e.now())
+}
+
+// Snapshot reads the latest check per component, evaluates staleness, and
+// aggregates the effective states into a core.Health.
 //
 // Aggregation rule: the overall State is the worst (highest) state across
 // components, but StateUnknown is treated as least-severe so a single
 // not-yet-checked component cannot mask a real StateDown. When there are no
-// checks at all, the overall State is StateUnknown.
+// checks at all, the overall State is StateUnknown. Push components that have
+// never reported are included (unknown, or stale once past stale_after).
 func (e *Engine) Snapshot(ctx context.Context) (core.Health, error) {
 	checks, err := e.checks.LatestChecks(ctx)
 	if err != nil {
 		return core.Health{}, err
 	}
+	comps, err := e.comps.ListComponents(ctx)
+	if err != nil {
+		return core.Health{}, err
+	}
+	byKey := make(map[string]core.Component, len(comps))
+	for _, c := range comps {
+		byKey[c.Key] = c
+	}
+
+	now := e.now()
+	seen := make(map[string]bool, len(checks))
+	effective := make([]core.Check, 0, len(checks))
+	for _, c := range checks {
+		seen[c.Component] = true
+		if comp, ok := byKey[c.Component]; ok {
+			c = core.EvaluateStale(comp, &c, now)
+		}
+		effective = append(effective, c)
+	}
+	for _, comp := range comps {
+		if comp.Provider == core.ProviderPush && !seen[comp.Key] {
+			effective = append(effective, core.EvaluateStale(comp, nil, now))
+		}
+	}
+	checks = effective
 
 	health := core.Health{
 		Components: checks,
-		CheckedAt:  time.Now().UTC(),
+		CheckedAt:  now.UTC(),
 	}
-
 	if len(checks) == 0 {
 		health.State = core.StateUnknown
 		return health, nil

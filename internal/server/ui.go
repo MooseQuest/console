@@ -133,6 +133,13 @@ type componentView struct {
 	Latency   time.Duration
 	CheckedAt time.Time
 	HasCheck  bool
+	// Stale and LastState mirror core.Check: a push component past its
+	// stale_after shows its stale state with the last pushed state alongside.
+	Stale     bool
+	LastState core.HealthState
+	// Push is true for components that report their own state; they have no
+	// "Check now" button.
+	Push bool
 }
 
 // statusData drives the Status page.
@@ -170,28 +177,37 @@ func (s *Server) handleCheckComponentUI(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	check := s.app.Status.Run(ctx, comp)
-	s.renderPartial(w, "component-row", "status.html", componentView{
+	if comp.Provider == core.ProviderPush {
+		s.renderPartial(w, "component-row", "status.html", s.componentViewFor(r, comp))
+		return
+	}
+	s.renderPartial(w, "component-row", "status.html", viewOf(comp, check, true))
+}
+
+// viewOf builds the table view from a component and its effective check.
+func viewOf(comp core.Component, check core.Check, hasCheck bool) componentView {
+	v := componentView{
 		Key:       comp.Key,
 		Name:      comp.Name,
 		State:     check.State,
 		Latency:   check.Latency,
 		CheckedAt: check.CheckedAt,
-		HasCheck:  true,
-	})
-}
-
-// componentViewFor builds the table view for one component, loading its latest
-// check (treating an absent check as not-yet-checked rather than an error).
-func (s *Server) componentViewFor(r *http.Request, c core.Component) componentView {
-	v := componentView{Key: c.Key, Name: c.Name, State: core.StateUnknown}
-	check, err := s.app.Store.LatestCheck(r.Context(), c.Key)
-	if err == nil {
-		v.State = check.State
-		v.Latency = check.Latency
-		v.CheckedAt = check.CheckedAt
-		v.HasCheck = true
+		HasCheck:  hasCheck,
+		Stale:     check.Stale,
+		Push:      comp.Provider == core.ProviderPush,
+	}
+	if check.LastState != nil {
+		v.LastState = *check.LastState
 	}
 	return v
+}
+
+// componentViewFor builds the table view for one component from its effective
+// check. A component with no stored check shows "never" for the last-checked
+// time, even when it is a stale push component.
+func (s *Server) componentViewFor(r *http.Request, c core.Component) componentView {
+	_, err := s.app.Store.LatestCheck(r.Context(), c.Key)
+	return viewOf(c, s.app.Status.Evaluate(r.Context(), c), err == nil)
 }
 
 // statusFor maps a core error to an HTTP status for the HTML routes (which emit

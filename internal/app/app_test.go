@@ -104,6 +104,9 @@ func TestNewSetsSessionsForSQLite(t *testing.T) {
 	if a.Sessions == nil {
 		t.Fatal("App.Sessions is nil for the SQLite store")
 	}
+	if a.SessionRetention == nil {
+		t.Fatal("App.SessionRetention is nil for the SQLite store")
+	}
 	if _, err := a.Sessions.ListSessions(context.Background(), core.SessionFilter{}); err != nil {
 		t.Fatalf("ListSessions: %v", err)
 	}
@@ -126,6 +129,12 @@ func TestSessionStoreOf(t *testing.T) {
 	// before obs.WrapStore.
 	if sessionStoreOf(obs.WrapStore(sq, obs.Nop)) != nil {
 		t.Error("obs-wrapped store should not expose SessionStore")
+	}
+	if sessionRetentionOf(sq) == nil {
+		t.Error("SQLite store: want a SessionRetention")
+	}
+	if sessionRetentionOf(obs.WrapStore(sq, obs.Nop)) != nil || sessionRetentionOf(pluginLike{sq}) != nil {
+		t.Error("a wrapped or plugin-style store must leave SessionRetention nil")
 	}
 	if sessionStoreOf(pluginLike{sq}) != nil {
 		t.Error("plugin-style store: want nil")

@@ -68,6 +68,16 @@ func (c *cli) cmdServe(args []string, cfg config.Config) error {
 	}()
 	defer func() { cancel(); <-checkPruneDone }()
 
+	// Session rollups and pruning also run only here, once an hour, with the
+	// first pass one interval after start (see docs/sessions.md). A store
+	// without session support makes this goroutine return at once, silently.
+	sessionsDone := make(chan struct{})
+	go func() {
+		defer close(sessionsDone)
+		a.RunSessionMaintainer(ctx)
+	}()
+	defer func() { cancel(); <-sessionsDone }()
+
 	// The stale sweeper also runs only here, on one replica (see docs/status.md).
 	sweepDone := make(chan struct{})
 	go func() {

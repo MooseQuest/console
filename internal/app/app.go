@@ -50,6 +50,10 @@ type App struct {
 	// implement store.SessionStore (a plugin store, which today includes
 	// every Postgres deployment); session ingest then answers 501.
 	Sessions store.SessionStore
+	// SessionRetention rolls up and prunes sessions. Nil exactly when the
+	// backend has no session support (a store plugin): the maintenance job
+	// then does nothing and logs nothing.
+	SessionRetention store.SessionRetention
 
 	// closers tears down loaded plugin subprocesses (notifiers) on Close.
 	closers []func() error
@@ -107,6 +111,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Option) (*App, error) {
 	keyStore, _ := st.(auth.KeyStore)
 	history, _ := st.(store.CheckHistory)
 	sessions := sessionStoreOf(st)
+	sessionRetention := sessionRetentionOf(st)
 
 	rec := o.recorder(cfg)
 	st = obs.WrapStore(st, rec)
@@ -122,6 +127,8 @@ func New(ctx context.Context, cfg config.Config, opts ...Option) (*App, error) {
 
 		History:  history,
 		Sessions: sessions,
+
+		SessionRetention: sessionRetention,
 	}
 
 	if cfg.AuthEnabled() {
@@ -229,4 +236,12 @@ func (a *App) Close() error {
 func sessionStoreOf(st store.Store) store.SessionStore {
 	ss, _ := st.(store.SessionStore)
 	return ss
+}
+
+// sessionRetentionOf returns st as a store.SessionRetention, or nil when the
+// backend does not implement it. Like sessionStoreOf it must see the concrete
+// store.
+func sessionRetentionOf(st store.Store) store.SessionRetention {
+	sr, _ := st.(store.SessionRetention)
+	return sr
 }

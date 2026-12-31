@@ -310,6 +310,46 @@ func TestChecks(t *testing.T) {
 		t.Errorf("LatestCheck api CheckedAt: got %v", got.CheckedAt)
 	}
 
+	// Values and unit round-trip through LatestCheck and LatestChecks; checks
+	// without them read back nil and "".
+	vc := core.Check{Component: "api", State: core.StateOperational, CheckedAt: base.Add(2 * time.Minute),
+		Values: map[string]float64{"depth": 12, "ratio": 0.1}, Unit: "jobs"}
+	if err := s.RecordCheck(ctx, vc); err != nil {
+		t.Fatalf("RecordCheck values: %v", err)
+	}
+	gv, err := s.LatestCheck(ctx, "api")
+	if err != nil {
+		t.Fatalf("LatestCheck values: %v", err)
+	}
+	if !reflect.DeepEqual(gv.Values, vc.Values) || gv.Unit != "jobs" {
+		t.Fatalf("LatestCheck values: %+v", gv)
+	}
+	lcs, err := s.LatestChecks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range lcs {
+		switch c.Component {
+		case "api":
+			if !reflect.DeepEqual(c.Values, vc.Values) || c.Unit != "jobs" {
+				t.Errorf("LatestChecks api: %+v", c)
+			}
+		case "db":
+			if c.Values != nil || c.Unit != "" {
+				t.Errorf("LatestChecks db: %+v", c)
+			}
+		}
+	}
+	// Plain checks store NULL, not '{}'.
+	var nulls int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM checks WHERE vals IS NULL`).Scan(&nulls); err != nil || nulls != 3 {
+		t.Errorf("rows with NULL vals = %d (err %v), want 3", nulls, err)
+	}
+	// Restore the plain latest check the rest of the test expects.
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM checks WHERE vals IS NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
+
 	// LatestCheck for a component with no checks.
 	if err := s.CreateComponent(ctx, core.Component{Key: "empty"}); err != nil {
 		t.Fatalf("CreateComponent empty: %v", err)
@@ -433,5 +473,96 @@ func TestMigrateLegacyDatabaseKeepsData(t *testing.T) {
 			t.Fatalf("UpdateComponent #%d: %v", i, err)
 		}
 		s.Close()
+	}
+}
+
+// v090ChecksSchema is the components and checks tables exactly as v0.9.0
+// created them (before values and unit).
+const v090ChecksSchema = `
+CREATE TABLE components (
+	key         TEXT PRIMARY KEY,
+	name        TEXT NOT NULL DEFAULT '',
+	description TEXT NOT NULL DEFAULT '',
+	provider    TEXT NOT NULL DEFAULT '',
+	config      TEXT NOT NULL DEFAULT '{}',
+	grp         TEXT NOT NULL DEFAULT '',
+	labels      TEXT NOT NULL DEFAULT '{}',
+	created_at  TEXT NOT NULL,
+	updated_at  TEXT NOT NULL
+);
+CREATE TABLE checks (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	component  TEXT NOT NULL,
+	state      INTEGER NOT NULL,
+	message    TEXT NOT NULL DEFAULT '',
+	latency    INTEGER NOT NULL DEFAULT 0,
+	checked_at TEXT NOT NULL,
+	FOREIGN KEY (component) REFERENCES components(key) ON DELETE CASCADE
+);
+CREATE INDEX idx_checks_component_checked_at ON checks (component, checked_at DESC, id DESC);
+INSERT INTO components (key, created_at, updated_at) VALUES ('old', '2026-01-02T03:04:05Z', '2026-01-02T03:04:05Z');
+INSERT INTO checks (component, state, message, latency, checked_at) VALUES ('old', 3, 'was down', 7, '2026-01-02T03:04:05Z');`
+
+func TestMigrateLegacyChecksTable(t *testing.T) {
+	ctx := context.Background()
+	dsn := filepath.Join(t.TempDir(), "legacy-checks.db")
+	raw, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, v090ChecksSchema); err != nil {
+		t.Fatalf("seed legacy db: %v", err)
+	}
+	raw.Close()
+
+	// Open twice: the migration must be idempotent.
+	for i := 0; i < 2; i++ {
+		s, err := Open(ctx, dsn)
+		if err != nil {
+			t.Fatalf("Open #%d: %v", i, err)
+		}
+		got, err := s.LatestCheck(ctx, "old")
+		if err != nil {
+			t.Fatalf("LatestCheck #%d: %v", i, err)
+		}
+		if i == 0 && (got.State != core.StateDown || got.Message != "was down" || got.Latency != 7 || got.Values != nil || got.Unit != "") {
+			t.Fatalf("legacy row changed: %+v", got)
+		}
+		want := core.Check{Component: "old", State: core.StateOperational, CheckedAt: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC),
+			Values: map[string]float64{"depth": float64(i + 1)}, Unit: "jobs"}
+		want.CheckedAt = want.CheckedAt.Add(time.Duration(i) * time.Hour)
+		if err := s.RecordCheck(ctx, want); err != nil {
+			t.Fatalf("RecordCheck #%d: %v", i, err)
+		}
+		got, err = s.LatestCheck(ctx, "old")
+		if err != nil || !reflect.DeepEqual(got.Values, want.Values) || got.Unit != "jobs" {
+			t.Fatalf("new row #%d: %+v (err %v)", i, got, err)
+		}
+		s.Close()
+	}
+
+	// An older binary names its columns and omits the new ones: its insert and
+	// select must still work on the upgraded database.
+	raw, err = sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.ExecContext(ctx,
+		`INSERT INTO checks (component, state, message, latency, checked_at) VALUES ('old', 1, 'old binary', 0, '2026-07-01T00:00:00Z')`); err != nil {
+		t.Fatalf("older-binary insert: %v", err)
+	}
+	var msg string
+	if err := raw.QueryRowContext(ctx,
+		`SELECT message FROM checks WHERE component = 'old' ORDER BY checked_at DESC, id DESC LIMIT 1`).Scan(&msg); err != nil || msg != "old binary" {
+		t.Fatalf("older-binary select: %q, %v", msg, err)
+	}
+	s, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if c, err := s.LatestCheck(ctx, "old"); err != nil || c.Message != "old binary" || c.Values != nil || c.Unit != "" {
+		t.Fatalf("row written by older binary: %+v (err %v)", c, err)
 	}
 }

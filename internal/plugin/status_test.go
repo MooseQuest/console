@@ -9,6 +9,7 @@ import (
 	goplugin "github.com/hashicorp/go-plugin"
 
 	"github.com/moosequest/console/internal/core"
+	"github.com/moosequest/console/internal/plugin/proto"
 	"github.com/moosequest/console/internal/status"
 )
 
@@ -37,6 +38,8 @@ func TestStatusProviderPlugin_RoundTrip(t *testing.T) {
 			Message:   "errors 3/100 (3.00%)",
 			Latency:   42 * time.Millisecond,
 			CheckedAt: time.Unix(1_700_000_000, 0).UTC(),
+			Values:    map[string]float64{"errors": 3, "ratio": 0.1},
+			Unit:      "count",
 		},
 	}
 	client, server := goplugin.TestPluginGRPCConn(t, false, map[string]goplugin.Plugin{
@@ -69,6 +72,9 @@ func TestStatusProviderPlugin_RoundTrip(t *testing.T) {
 		got.Message != "errors 3/100 (3.00%)" || got.Latency != 42*time.Millisecond {
 		t.Fatalf("check did not round-trip: %+v", got)
 	}
+	if got.Unit != "count" || len(got.Values) != 2 || got.Values["errors"] != 3 || got.Values["ratio"] != 0.1 {
+		t.Errorf("values/unit did not round-trip: %+v", got)
+	}
 	if !got.CheckedAt.Equal(backing.out.CheckedAt) {
 		t.Errorf("CheckedAt = %v, want %v", got.CheckedAt, backing.out.CheckedAt)
 	}
@@ -78,5 +84,18 @@ func TestStatusProviderPlugin_RoundTrip(t *testing.T) {
 	if backing.got.Key != "api" || backing.got.Provider != "cloudflare-workers" ||
 		backing.got.Config["worker"] != "edge" {
 		t.Fatalf("component did not arrive at provider: %+v", backing.got)
+	}
+}
+
+func TestCheckProtoWithoutValuesDecodesEmpty(t *testing.T) {
+	if c := checkFromStatusProto(&proto.StatusCheck{Component: "a"}); c.Values != nil || c.Unit != "" {
+		t.Fatalf("status check = %+v", c)
+	}
+	if c := checkFromProto(&proto.Check{Component: "a"}); c.Values != nil || c.Unit != "" {
+		t.Fatalf("store check = %+v", c)
+	}
+	rt := checkFromProto(checkToProto(core.Check{Component: "a", Values: map[string]float64{"x": 2}, Unit: "ms"}))
+	if rt.Values["x"] != 2 || rt.Unit != "ms" {
+		t.Fatalf("round trip = %+v", rt)
 	}
 }

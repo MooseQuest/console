@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -367,6 +368,62 @@ func TestPushResult(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown component: got %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestPushResultValues(t *testing.T) {
+	srv, a := newTestServer(t)
+	resp := do(t, http.MethodPost, srv.URL+"/api/components", core.Component{Key: "q", Name: "Queue", Provider: "push", Config: map[string]string{"stale_after": "1h"}})
+	resp.Body.Close()
+	url := srv.URL + "/api/components/q/result"
+
+	resp = do(t, http.MethodPost, url, map[string]any{"state": 1, "values": map[string]float64{"depth": 12, "ratio": 0.1}, "unit": "jobs"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("push values: got %d, want 200", resp.StatusCode)
+	}
+	var check core.Check
+	decodeBody(t, resp, &check)
+	if check.Unit != "jobs" || check.Values["depth"] != 12 || check.Values["ratio"] != 0.1 {
+		t.Fatalf("response check = %+v", check)
+	}
+	latest, err := a.Store.LatestCheck(context.Background(), "q")
+	if err != nil || latest.Unit != "jobs" || latest.Values["depth"] != 12 {
+		t.Fatalf("stored = %+v (err %v)", latest, err)
+	}
+	resp = do(t, http.MethodGet, srv.URL+"/api/health", nil)
+	body := readAll(t, resp)
+	if !strings.Contains(body, `"values":{"depth":12,"ratio":0.1}`) || !strings.Contains(body, `"unit":"jobs"`) {
+		t.Fatalf("health body lacks values: %s", body)
+	}
+
+	// An old-style body (state only) still works and carries no values.
+	resp = do(t, http.MethodPost, url, map[string]any{"state": 1})
+	body = readAll(t, resp)
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "values") || strings.Contains(body, "unit") {
+		t.Fatalf("old-style push: %d %s", resp.StatusCode, body)
+	}
+
+	seventeen := map[string]float64{}
+	for i := 0; i < 17; i++ {
+		seventeen[fmt.Sprintf("v%d", i)] = 1
+	}
+	bad := map[string]map[string]any{
+		"17 values":           {"state": 1, "values": seventeen},
+		"bad name":            {"state": 1, "values": map[string]float64{"Bad-Name": 1}},
+		"long unit":           {"state": 1, "values": map[string]float64{"a": 1}, "unit": strings.Repeat("u", 17)},
+		"unit without values": {"state": 1, "unit": "ms"},
+	}
+	before, _ := a.Store.LatestCheck(context.Background(), "q")
+	for name, payload := range bad {
+		resp := do(t, http.MethodPost, url, payload)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400", name, resp.StatusCode)
+		}
+	}
+	after, _ := a.Store.LatestCheck(context.Background(), "q")
+	if !after.CheckedAt.Equal(before.CheckedAt) {
+		t.Errorf("an invalid push was recorded")
 	}
 }
 

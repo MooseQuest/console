@@ -135,7 +135,8 @@ differs from the `Host` Console sees. A proxy that rewrites `Host` (for example
 to an internal service name) trips this. Preferably make the proxy pass the
 original `Host` through. Otherwise list the public origin(s), such as
 `CONSOLE_TRUSTED_ORIGINS=https://console.example.com`; each entry must be
-`scheme://host[:port]` with no path. Only listed origins are exempted.
+`scheme://host[:port]` with no path (a trailing slash, uppercase letters and a
+default port are normalized). Only listed origins are exempted.
 
 ### What auth does not cover
 
@@ -398,7 +399,7 @@ hosts prefer an SSH tunnel to the loopback address over the override.
 | Secrets plaintext at rest | High | 🔜 At-rest encryption planned |
 | SSRF via status providers and webhooks | High | 🔜 Private-range-blocking egress client planned |
 | CSRF on dashboard POSTs | High | ✅ Session CSRF token + cross-origin check |
-| Login brute force behind a reverse proxy | Medium | Throttle keys on the TCP peer, so proxied clients share one key; rate limit at the proxy |
+| Login brute force behind a reverse proxy | Medium | Set `CONSOLE_CLIENT_IP_HEADER` so the throttle keys on each client (Unreleased); without it, proxied clients share one key |
 | Secrets leaking into logs via URL error messages | Medium | ✅ Credential redaction done (v0.2.1) |
 | Unbounded LLM reads / no server timeouts / RunAll fan-out | Medium | ✅ All three bounded (v0.2.1) |
 | Default bind to all interfaces | High | ✅ Changed to loopback by default (v0.2.1) |

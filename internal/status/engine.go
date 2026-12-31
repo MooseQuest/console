@@ -113,7 +113,7 @@ func (e *Engine) Run(ctx context.Context, comp core.Component) core.Check {
 		}
 	}
 
-	e.recordAndEmit(ctx, comp, prevState, check)
+	_ = e.recordAndEmit(ctx, comp, prevState, check)
 	return check
 }
 
@@ -130,7 +130,8 @@ var ErrInvalidIngest = errors.New("invalid result")
 // pulled check. The check time is always the server's clock; callers cannot
 // supply one. The state must be one of the core.HealthState values (0..3) and
 // the message at most MaxIngestMessage bytes. An unknown key returns
-// core.ErrNotFound.
+// core.ErrNotFound. If the result cannot be stored, Ingest returns the error so
+// the caller can push it again.
 func (e *Engine) Ingest(ctx context.Context, key string, state core.HealthState, message string) (core.Check, error) {
 	if state < core.StateUnknown || state > core.StateDown {
 		return core.Check{}, fmt.Errorf("%w: state must be 0..3", ErrInvalidIngest)
@@ -149,7 +150,9 @@ func (e *Engine) Ingest(ctx context.Context, key string, state core.HealthState,
 		Message:   message,
 		CheckedAt: time.Now().UTC(),
 	}
-	e.recordAndEmit(ctx, comp, prevState, check)
+	if err := e.recordAndEmit(ctx, comp, prevState, check); err != nil {
+		return core.Check{}, fmt.Errorf("record result: %w", err)
+	}
 	return check, nil
 }
 
@@ -166,13 +169,16 @@ func (e *Engine) prevState(ctx context.Context, key string) core.HealthState {
 }
 
 // recordAndEmit persists check and emits a transition event when one applies.
-func (e *Engine) recordAndEmit(ctx context.Context, comp core.Component, prevState core.HealthState, check core.Check) {
-	_ = e.checks.RecordCheck(ctx, check)
+// The event is emitted even if the write fails, so a storage problem does not
+// also silence alerts; the write error is returned.
+func (e *Engine) recordAndEmit(ctx context.Context, comp core.Component, prevState core.HealthState, check core.Check) error {
+	err := e.checks.RecordCheck(ctx, check)
 	if e.emit != nil {
 		if et, ok := classifyTransition(prevState, check.State); ok {
 			e.emit(transitionEvent(et, comp, prevState, check))
 		}
 	}
+	return err
 }
 
 // classifyTransition maps a state change to an event type, returning false when

@@ -119,6 +119,12 @@ func (c *Config) loadAuth() {
 	}
 	c.ClientIPHeader = strings.TrimSpace(os.Getenv("CONSOLE_CLIENT_IP_HEADER"))
 	c.TrustedOrigins = splitComma(os.Getenv("CONSOLE_TRUSTED_ORIGINS"))
+	for i, o := range c.TrustedOrigins {
+		// Leave an invalid entry as written; Validate reports it.
+		if n, err := normalizeOrigin(o); err == nil {
+			c.TrustedOrigins[i] = n
+		}
+	}
 	var errs []error
 	for _, s := range []struct {
 		env string
@@ -155,13 +161,30 @@ func (c Config) validateAuth() error {
 		return fmt.Errorf("invalid CONSOLE_CLIENT_IP_HEADER %q: must be an HTTP header name", h)
 	}
 	for _, o := range c.TrustedOrigins {
-		u, err := url.Parse(o)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
-			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
-			return fmt.Errorf("invalid CONSOLE_TRUSTED_ORIGINS entry %q: want scheme://host[:port]", o)
+		if _, err := normalizeOrigin(o); err != nil {
+			return fmt.Errorf("invalid CONSOLE_TRUSTED_ORIGINS entry %q: %w", o, err)
 		}
 	}
 	return c.authErr
+}
+
+// normalizeOrigin returns o in the form browsers send in the Origin header:
+// lowercase, with no trailing slash and no default port. The cross-origin check
+// compares origins as exact strings, so any other spelling would never match.
+func normalizeOrigin(o string) (string, error) {
+	u, err := url.Parse(o)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return "", errors.New("want scheme://host[:port]")
+	}
+	host := strings.ToLower(u.Host)
+	switch u.Scheme {
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	}
+	return u.Scheme + "://" + strings.TrimSuffix(host, ":"), nil
 }
 
 func validHeaderName(s string) bool {

@@ -85,3 +85,22 @@ func TestIngestEmitsSameEventsAsRun(t *testing.T) {
 		}
 	}
 }
+
+// failingChecks is a check store whose writes fail.
+type failingChecks struct{ *fakeStore }
+
+func (failingChecks) RecordCheck(context.Context, core.Check) error {
+	return errors.New("disk full")
+}
+
+func TestIngestReportsStoreFailure(t *testing.T) {
+	st := newFakeStore()
+	e := New(st, failingChecks{st})
+	ctx := context.Background()
+	if err := e.CreateComponent(ctx, core.Component{Key: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Ingest(ctx, "a", core.StateDown, ""); err == nil {
+		t.Fatal("Ingest succeeded although the result was not stored")
+	}
+}

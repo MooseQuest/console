@@ -82,6 +82,57 @@ they cannot disagree.
   or echoed in an error. `name`, `repo` and `worktree` are text a machine
   reported and are marked as untrusted in the tool output.
 
+## Sessions page
+
+`GET /sessions` (`read` scope) is the dashboard view of the same data. It reads
+the newest 500 sessions through `ListSessions` (the call behind
+`GET /api/sessions`) and the per-machine attention components, so the words on
+the page match the Status page.
+
+- **Needs you** comes first: every `needs_you` session of every machine, with
+  the machine, what it waits for (`permission`, `input` or `other`) and how long
+  it has waited (`generated_at - last_event_at`). Rows of live machines come
+  first, oldest wait first, then the last-known rows of machines whose
+  collector is silent. At most 50 rows; a note says how many exist. The same
+  sessions also appear under their machine.
+- **Machines** has a jump list and one section per machine, machines that need
+  attention first, then alphabetical. The header shows the attention state and
+  message (`Degraded` or `operational`, `2 need you, 1 failed`). A table lists
+  the machine's sessions (name, `repo / worktree`, state, last event, model),
+  most urgent first (`needs_you`, `failed`, `your_turn`, `working`, `stopped`,
+  `gone`), then newest; at most 25 rows, with a note. A machine whose sessions
+  have all ended says so.
+- **Silent collectors.** When the attention component is stale, the header
+  reads `stale (degraded)` with the last reported state and a `stale` badge
+  with the age, every row is marked `stale (<state>)` with `last reported:
+  <state>`, and waits are measured at the last report. A stale row is never
+  shown as live, so a silent collector cannot hide a blocked agent. A machine
+  with no attention component is shown live, with the message computed from its
+  rows.
+- **No filters, no cost, no tokens.** The page ignores query parameters (so no
+  session text ever lands in a URL) and shows no cost or token counters; those
+  stay on the API and the MCP tools. If more than 500 sessions exist, a note
+  says only the 500 newest are read.
+- **Refresh.** It refreshes every `CONSOLE_STATUS_REFRESH` (default `30s`; `off`
+  disables it) from `GET /sessions/fragment`, which shares one render between
+  signed-in viewers for 5 seconds (`ETag`, `304`) and is dropped after every
+  write made through the process. Both routes sit behind the same sign-in as
+  the Status page, answer `Cache-Control: no-store`, and are never served to an
+  anonymous request. A failed refresh keeps the last rows and shows the same
+  banner as Status. Without JavaScript the page renders and offers a `Reload`
+  link.
+- **Unsupported store.** A store plugin has no session support. The page answers
+  `200` with an explanation and does not poll; `GET /sessions/fragment` answers
+  `501`; the API keeps its `501`.
+- **Privacy.** `name`, `repo`, `worktree` and the other session strings are
+  untrusted text: they are HTML-escaped, shown only in the page body, and never
+  put in an id, a link, a `<title>`, a log line or a metric label. The machine
+  name and session id do appear in element ids and in-page `#` links, but only
+  in the encoded form made by one injective encoder shared with the Status page
+  (letters, digits and `-`, with every other byte escaped); each kind of id has
+  its own prefix, so ids stay unique across machines and sessions. A read failure answers a
+  fixed message (`500`) and logs only a request id and the class `store`.
+
 ## Attention rollup
 
 Each machine that reports also gets a derived status component,

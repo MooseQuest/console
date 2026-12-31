@@ -16,6 +16,7 @@
         <a href="/"        class="{{if eq .Nav "overview"}}active{{end}}">Overview</a>
         <a href="/flags"   class="{{if eq .Nav "flags"}}active{{end}}">Flags</a>
         <a href="/status"  class="{{if eq .Nav "status"}}active{{end}}">Status</a>
+        <a href="/sessions" class="{{if eq .Nav "sessions"}}active{{end}}"{{if eq .Nav "sessions"}} aria-current="page"{{end}}>Sessions</a>
         {{if .CanAdmin}}<a href="/keys"    class="{{if eq .Nav "keys"}}active{{end}}"{{if eq .Nav "keys"}} aria-current="page"{{end}}>API keys</a>{{end}}
       </nav>
       <!-- AGPL-3.0 Appropriate Legal Notices: link to the running version's source. -->

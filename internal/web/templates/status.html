@@ -35,7 +35,7 @@
 {{/* refresh-error is the banner htmx lifts into #refresh-alert when a dashboard
      request fails (see responseHandling in base.html). Retrying adds the
      poll-only tail. */}}
-{{define "refresh-error"}}<div id="refresh-error" class="alert"><strong>{{.Heading}} (HTTP {{.Code}}).</strong> <span>{{.Message}}{{if .Retrying}} Showing data from the last successful update. Retrying automatically.{{end}}</span> <a href="/status">Reload page</a></div>{{end}}
+{{define "refresh-error"}}<div id="refresh-error" class="alert"><strong>{{.Heading}} (HTTP {{.Code}}).</strong> <span>{{.Message}}{{if .Retrying}} Showing data from the last successful update. Retrying automatically.{{end}}</span> <a href="{{.Reload}}">Reload page</a></div>{{end}}
 
 {{/* group-section is one self-contained, htmx-swappable section: header band
      with worst-state summary, then the table. Data is a groupView (see ui.go).

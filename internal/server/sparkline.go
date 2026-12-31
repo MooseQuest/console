@@ -271,7 +271,7 @@ func buildSpark(id string, newestFirst []core.Check) *sparkView {
 
 	sv.Label = formatValue(last.v, unit)
 	sv.Title = fmt.Sprintf("%s, last %d checks", name, len(cs))
-	sv.Desc = sparkSummary(name, unit, cs, span, lo, hi, last, periodStats(periods, func(p period) (string, time.Duration) { return p.kind, p.dur }))
+	sv.Desc = sparkSummary(name, unit, cs, len(raw), span, lo, hi, last, periodStats(periods, func(p period) (string, time.Duration) { return p.kind, p.dur }))
 	return sv
 }
 
@@ -295,7 +295,9 @@ func periodStats[T any](ps []T, f func(T) (string, time.Duration)) map[string]pe
 
 // sparkSummary is the text alternative's <desc>. It holds no wall-clock or
 // relative time, so it is byte-stable until the data changes.
-func sparkSummary(name, unit string, cs []core.Check, span time.Duration, lo, hi float64, last sparkPoint, stats map[string]periodStat) string {
+// plotted is the number of checks that carried the charted series in its unit;
+// when it is fewer than len(cs) the text says so, so the count is not overstated.
+func sparkSummary(name, unit string, cs []core.Check, plotted int, span time.Duration, lo, hi float64, last sparkPoint, stats map[string]periodStat) string {
 	var b strings.Builder
 	_, spoken, _ := formatAge(span)
 	if span < time.Minute {
@@ -303,11 +305,14 @@ func sparkSummary(name, unit string, cs []core.Check, span time.Duration, lo, hi
 	} else {
 		fmt.Fprintf(&b, "Last %d checks over %s.", len(cs), spoken)
 	}
+	if plotted < len(cs) {
+		fmt.Fprintf(&b, " %d of them reported %s.", plotted, name)
+	}
 	fmt.Fprintf(&b, " Range %s to %s, ", formatValue(lo, unit), formatValue(hi, unit))
 	if last.idx == len(cs)-1 {
 		fmt.Fprintf(&b, "latest value %s.", formatValue(last.v, unit))
 	} else {
-		fmt.Fprintf(&b, "last value %s; the newest check reported none.", formatValue(last.v, unit))
+		fmt.Fprintf(&b, "last value %s; the newest check did not report %s.", formatValue(last.v, unit), name)
 	}
 	for _, k := range []struct{ kind, label string }{{markDown, "Down"}, {markDegraded, "Degraded"}, {markUnknown, "Unknown"}} {
 		s, ok := stats[k.kind]

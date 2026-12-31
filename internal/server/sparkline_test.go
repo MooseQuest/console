@@ -321,11 +321,41 @@ func TestSparkSummary(t *testing.T) {
 		cs := seriesChecks(step, 1, 2, 3, 4)
 		cs[0].Values, cs[0].Unit, cs[0].State = nil, "", core.StateDown
 		sv := buildSpark("api", cs)
-		if !strings.Contains(sv.Desc, "last value 3 ms; the newest check reported none.") {
+		if !strings.Contains(sv.Desc, "last value 3 ms; the newest check did not report p95_ms.") {
 			t.Errorf("desc: %s", sv.Desc)
+		}
+		if !strings.Contains(sv.Desc, "Last 4 checks over") || !strings.Contains(sv.Desc, " 3 of them reported p95_ms.") {
+			t.Errorf("desc does not give the plotted count: %s", sv.Desc)
 		}
 		if sv.Label != "3 ms" {
 			t.Errorf("label = %q", sv.Label)
+		}
+	})
+	t.Run("newest reported another series", func(t *testing.T) {
+		// Alternating a and b: the tie picks a, and the newest check carries only b.
+		cs := make([]core.Check, 6)
+		for i := range cs {
+			name := "a"
+			if i%2 == 1 {
+				name = "b"
+			}
+			cs[i] = core.Check{Component: "api", State: core.StateOperational, CheckedAt: sparkT0.Add(time.Duration(i) * step),
+				Values: map[string]float64{name: float64(10 * (i + 1))}, Unit: "u"}
+		}
+		sv := buildSpark("api", newestFirst(cs))
+		if strings.Contains(sv.Desc, "reported none") {
+			t.Errorf("desc says the newest check reported none: %s", sv.Desc)
+		}
+		for _, want := range []string{"the newest check did not report a.", " 3 of them reported a.", "Other values: b."} {
+			if !strings.Contains(sv.Desc, want) {
+				t.Errorf("desc missing %q: %s", want, sv.Desc)
+			}
+		}
+	})
+	t.Run("every check plotted adds no count sentence", func(t *testing.T) {
+		sv := buildSpark("api", seriesChecks(step, 1, 2, 3))
+		if strings.Contains(sv.Desc, "of them reported") {
+			t.Errorf("desc: %s", sv.Desc)
 		}
 	})
 	t.Run("under a minute", func(t *testing.T) {

@@ -84,7 +84,11 @@ func (s *Store) PruneSessions(ctx context.Context, opts store.PruneOptions) (sto
 	if pause == 0 {
 		pause = store.DefaultPrunePause
 	}
-	q := `DELETE FROM agent_sessions WHERE (machine, session_id) IN
+	// The outer WHERE repeats the timestamp test. Under READ COMMITTED the IN
+	// subquery is a snapshot, but a row updated (and committed) after it is
+	// re-checked against the outer predicate on its new version, so a session
+	// touched after the cutoff is never deleted.
+	q := `DELETE FROM agent_sessions WHERE ` + where + ` AND (machine, session_id) IN
 		(SELECT machine, session_id FROM agent_sessions WHERE ` + where + ` ORDER BY last_event_at, machine, session_id LIMIT $2)`
 	var res store.PruneResult
 	for {

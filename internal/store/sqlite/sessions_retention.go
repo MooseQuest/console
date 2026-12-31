@@ -95,7 +95,10 @@ func (s *Store) PruneSessions(ctx context.Context, opts store.PruneOptions) (sto
 	if pause == 0 {
 		pause = store.DefaultPrunePause
 	}
-	q := `DELETE FROM agent_sessions WHERE (machine, session_id) IN
+	// One statement under SQLite's write lock, so the subquery and the delete
+	// see the same rows; the outer WHERE repeats the timestamp test anyway so
+	// both stores state the same rule (see the Postgres store).
+	q := `DELETE FROM agent_sessions WHERE ` + where + ` AND (machine, session_id) IN
 		(SELECT machine, session_id FROM agent_sessions WHERE ` + where + ` ORDER BY last_event_at, machine, session_id LIMIT ?2)`
 	var res store.PruneResult
 	for {

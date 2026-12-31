@@ -121,7 +121,9 @@ day of 23 or 25 hours is exact.
 **Time zone.** The server's process time zone: the `TZ` environment variable,
 UTC when unset (in a container, set `TZ` and make sure the image has zone
 data). Changing `TZ` re-buckets the open days at the next pass and leaves
-finalized days as they were.
+finalized days as they were. At the seam, a live session whose old-zone day
+was already finalized can also land on an open day in the new zone, and is
+then counted on both.
 
 **The `agent_session_daily` table** holds one row per
 `(machine, day, cost_source)`: the number of sessions, the summed
@@ -143,7 +145,10 @@ is `machine`.
    sessions ends with no rollup rows.
 3. **Days before the cutoff** that still have sessions and no finalized rollup
    are computed once, stored with `finalized` set, and never recomputed. A late
-   or replayed old record therefore cannot shrink a finished day.
+   or replayed old record therefore cannot shrink a finished day. The other
+   side of that: a late or backdated record whose day is already finalized is
+   never added to it, and it is pruned like any other old row, so that day
+   undercounts it.
 4. Only then are sessions deleted: rows whose `last_event_at` **and**
    `updated_at` are both before the cutoff, in batches of 1000 with a 100 ms
    pause. Requiring both keeps whole days together (a day's rows are all

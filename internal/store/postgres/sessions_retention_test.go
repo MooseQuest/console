@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/moosequest/console/internal/core"
+	"github.com/moosequest/console/internal/store"
 	"github.com/moosequest/console/internal/store/storetest"
 )
 
@@ -104,4 +105,73 @@ func TestMigrateAgentSessionDailyFromPost159(t *testing.T) {
 func TestFreshDatabaseHasDailyTable(t *testing.T) {
 	st, _ := setup(t)
 	assertDailySchema(t, st)
+}
+
+// TestPruneSkipsRowUpdatedDuringDelete: a session updated after the prune's
+// subquery snapshot (the update holds the row lock while the DELETE runs and
+// commits afterwards) must survive. Without the outer timestamp re-check,
+// READ COMMITTED deletes it.
+func TestPruneSkipsRowUpdatedDuringDelete(t *testing.T) {
+	st, ctx := setup(t)
+	old := time.Now().UTC().Add(-60 * 24 * time.Hour)
+	for _, id := range []string{"s1", "s2", "s3"} {
+		if _, err := st.UpsertSession(ctx, core.AgentSession{Machine: "machine-a", SessionID: id, State: core.SessionWorking, LastEventAt: old}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.db.ExecContext(ctx, `UPDATE agent_sessions SET updated_at = $1`, old); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC()
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_sessions SET last_event_at = $1, updated_at = $1 WHERE machine = 'machine-a' AND session_id = 's1'`, now); err != nil {
+		t.Fatal(err)
+	}
+
+	type out struct {
+		res store.PruneResult
+		err error
+	}
+	done := make(chan out, 1)
+	go func() {
+		r, err := st.PruneSessions(ctx, store.PruneOptions{Before: now.Add(-30 * 24 * time.Hour), BatchSize: 10, Pause: -1})
+		done <- out{r, err}
+	}()
+	// Wait until the DELETE is blocked on s1's row lock.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'DELETE FROM agent_sessions%'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the prune never blocked on the locked row")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	o := <-done
+	if o.err != nil {
+		t.Fatal(o.err)
+	}
+	if o.res.Rows != 2 {
+		t.Errorf("deleted %d rows, want 2 (s2, s3)", o.res.Rows)
+	}
+	got, err := st.ListSessions(ctx, core.SessionFilter{Machine: "machine-a", Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].SessionID != "s1" {
+		t.Errorf("survivors = %+v, want only s1", got)
+	}
 }

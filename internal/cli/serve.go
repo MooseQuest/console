@@ -56,6 +56,14 @@ func (c *cli) cmdServe(args []string, cfg config.Config) error {
 	}()
 	defer func() { cancel(); <-pruneDone }()
 
+	// The stale sweeper also runs only here, on one replica (see docs/status.md).
+	sweepDone := make(chan struct{})
+	go func() {
+		defer close(sweepDone)
+		a.RunStaleSweeper(ctx)
+	}()
+	defer func() { cancel(); <-sweepDone }()
+
 	// Opt-in pprof listener (CONSOLE_PPROF_ADDR). A refused or unbindable
 	// address is a startup error.
 	pprofAddr, pprofRemote := pprofsrv.FromEnv()

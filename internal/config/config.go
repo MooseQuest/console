@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
 // Config is the resolved runtime configuration.
@@ -71,9 +72,15 @@ type Config struct {
 	// key-management audit events `serve` keeps. 0 keeps them forever. Defaults
 	// to DefaultAuditRetentionDays.
 	AuditRetentionDays int
+	// StaleSweepInterval is CONSOLE_STALE_SWEEP_INTERVAL: how often `serve`
+	// checks push components for staleness and notifies. It is also the startup
+	// grace period. 0 turns the sweeper off (run it on exactly one replica).
+	// Defaults to DefaultStaleSweepInterval.
+	StaleSweepInterval time.Duration
 
-	authErr      error // token-source error from FromEnv, reported by Validate
-	retentionErr error // CONSOLE_AUDIT_RETENTION_DAYS error from FromEnv, reported by Validate
+	staleSweepErr error // CONSOLE_STALE_SWEEP_INTERVAL error from FromEnv, reported by Validate
+	authErr       error // token-source error from FromEnv, reported by Validate
+	retentionErr  error // CONSOLE_AUDIT_RETENTION_DAYS error from FromEnv, reported by Validate
 }
 
 // Log formats accepted by Config.LogFormat.
@@ -92,6 +99,9 @@ func (c Config) Validate() error {
 	}
 	if c.AuditRetentionDays < 0 || c.AuditRetentionDays > MaxAuditRetentionDays {
 		return fmt.Errorf("invalid audit retention %d days: must be between 0 and %d", c.AuditRetentionDays, MaxAuditRetentionDays)
+	}
+	if err := c.validateStaleSweep(); err != nil {
+		return err
 	}
 	switch c.LogFormat {
 	case LogText, LogJSON:
@@ -113,6 +123,7 @@ func Default() Config {
 		CookieSecure: CookieSecureAuto,
 
 		AuditRetentionDays: DefaultAuditRetentionDays,
+		StaleSweepInterval: DefaultStaleSweepInterval,
 	}
 }
 
@@ -136,6 +147,8 @@ func Default() Config {
 //	                       allowed through the cross-origin check behind a Host-rewriting proxy
 //	CONSOLE_AUDIT_RETENTION_DAYS  days of key audit events to keep: unset = 90,
 //	                       0 = forever; negative or non-numeric fails Validate
+//	CONSOLE_STALE_SWEEP_INTERVAL  how often serve checks push components for
+//	                       staleness: unset = 30s, 0 = off, else 1s to 24h
 //	CONSOLE_{ADMIN,WRITE,READ,EVAL}_TOKENS  comma-separated API tokens per scope
 //	CONSOLE_{...}_TOKENS_FILE  same, one token per line (blank lines and # comments
 //	                       ignored); setting both NAME and NAME_FILE is an error
@@ -161,6 +174,7 @@ func FromEnv() Config {
 	}
 	c.loadAuth()
 	c.loadRetention()
+	c.loadStaleSweep()
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CONSOLE_METRICS"))) {
 	case "off", "false", "0", "no":
 		c.Metrics = false

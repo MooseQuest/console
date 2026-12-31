@@ -53,6 +53,21 @@ never reference it, so rolling back needs no data change (`DROP TABLE
 agent_sessions` is optional).
 
 ### Added
+- Per-machine attention rollup. Console keeps one derived push component per
+  machine, `claude.<machine>.attention`, `degraded` while a session is
+  `needs_you` or `failed` within the last 15 minutes (message such as `2 need
+  you, 1 failed`, counts only), created lazily with `stale_after: 2m` and
+  `stale_state: degraded` in the `Agent sessions` group. It is recomputed after
+  each `POST /api/ingest` batch stored a session record or a
+  `claude.<machine>.heartbeat` result for that machine, outside the batch's
+  transaction (a failure is logged and counted, never changes the response).
+  `POST /api/ingest` now rejects a `result` record keyed
+  `claude.<machine>.attention` with `400`. No notification by default; set
+  `CONSOLE_ATTENTION_NOTIFY=true` to opt in. At most 256 such components exist.
+  A store plugin (Postgres today) has no session support, so it does nothing
+  there. New metrics `console_attention_errors_total` and
+  `console_attention_skipped_total{reason}`. See
+  [status](docs/status.md#attention-rollup-per-machine).
 - Status page sparklines. Components whose checks carry numeric `values` get a
   Trend column: a server-rendered inline-SVG chart of the last
   `CONSOLE_STATUS_SPARKLINE_POINTS` checks (default `60`; `0` or `off` disables

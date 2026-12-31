@@ -129,8 +129,9 @@ func (r *sessionRecord) AuthKey() string        { return "claude." + r.Machine +
 func (r *sessionRecord) Seq() *uint64           { return r.SeqN }
 func (r *sessionRecord) ObservedAt() *time.Time { return r.observed }
 
-func (r *sessionRecord) componentless()      {}
-func (r *sessionRecord) redactedStoreError() {}
+func (r *sessionRecord) attentionMachine() string { return r.Machine }
+func (r *sessionRecord) componentless()           {}
+func (r *sessionRecord) redactedStoreError()      {}
 
 func (r *sessionRecord) preflight(d ingestDeps) (int, string) {
 	if d.Sessions == nil {

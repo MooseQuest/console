@@ -104,7 +104,7 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 		s.started = now
 		s.seen = make(map[string]sweepEntry)
 		for _, comp := range comps {
-			if cfg, ok := pushConfig(comp); ok {
+			if cfg, ok := e.sweepConfig(comp); ok {
 				s.seen[comp.Key] = entryFor(core.EvaluateStale(comp, lookup(byKey, comp.Key), now), cfg)
 			}
 		}
@@ -116,7 +116,7 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 
 	present := make(map[string]bool, len(comps))
 	for _, comp := range comps {
-		cfg, ok := pushConfig(comp)
+		cfg, ok := e.sweepConfig(comp)
 		if !ok {
 			continue
 		}

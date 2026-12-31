@@ -102,6 +102,8 @@ Route labels are the registered mux pattern (for example
 | `console_notify_sent_total` | counter | `sink`, `outcome` | Notification attempts; `outcome` is `ok` or `error`. `sink` is a notifier name, or `stale_sweeper` for a failed stale sweep (always `error`). |
 | `console_ingest_records_total` | counter | `outcome` | Records sent to `POST /api/ingest`; `outcome` is `applied`, `duplicate` or `rejected` (a rejected batch counts every record in it). |
 | `console_ingest_session_noop_total` | counter | `reason` | `session` records that changed nothing; `reason` is `seq` (repeated or lower `seq`) or `stale` (the store ignored an older record). Also counted as `duplicate` above. No machine or session label. |
+| `console_attention_errors_total` | counter | | Failed refreshes of a per-machine attention component after an ingest batch (the batch response is unaffected). No machine or session label. See [status](status.md#attention-rollup-per-machine). |
+| `console_attention_skipped_total` | counter | `reason` | Refreshes that created or wrote nothing; `reason` is `cap` (256 components reached) or `not_derived` (a user component owns the key). |
 | `go_goroutines` | gauge | | Live goroutines. |
 | `go_memstats_heap_alloc_bytes` | gauge | | Bytes of allocated heap objects. |
 | `go_gc_pause_seconds` | gauge | | Cumulative GC stop-the-world pause time; use `rate()`. |

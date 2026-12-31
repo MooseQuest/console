@@ -347,6 +347,71 @@ A failed sweep (the store could not be read) is logged and counted in
 `console_notify_sent_total{sink="stale_sweeper",outcome="error"}`; the next
 sweep runs as normal.
 
+## Attention rollup per machine
+
+When agents report sessions (see [sessions](sessions.md)), Console keeps one
+derived push component per machine, `claude.<machine>.attention`, that says
+whether any session of that machine needs a person. It shows on the Status
+page in the `Agent sessions` group like any other component, and in snapshots,
+history and the API.
+
+| Sessions of the machine | State | Message |
+|---|---|---|
+| none `needs_you`, none `failed` within 15 minutes | `operational` | `none need you` |
+| `n` in `needs_you` | `degraded` | `2 need you` or `1 needs you` |
+| `m` in `failed` with `last_event_at` within 15 minutes | `degraded` | `1 failed` |
+| both | `degraded` | `2 need you, 1 failed` |
+
+Exactly 15 minutes counts as recent; 15 minutes and one nanosecond does not.
+`your_turn`, `working`, `stopped`, `gone` and older failures are ignored. The
+state is never `down`. The message holds counts only, never a session name,
+repo, worktree or id. The check also carries `values` `needs_you` and `failed`
+(unit `sessions`), so the Trend column plots them.
+
+- **When.** Console recomputes it after the records of an `POST /api/ingest`
+  batch are stored, for each machine the batch names in a `session` record or
+  in a `result` record keyed exactly `claude.<machine>.heartbeat`. A machine
+  with no sessions still refreshes, so it does not go stale while its collector
+  is alive. A duplicate or no-op record also refreshes it. It is not in the
+  batch's database transaction: if the refresh fails the response is still
+  `200`, the failure is logged as `class=attention` with the step (no values)
+  and counted in `console_attention_errors_total`, and the next batch heals it.
+  To keep history near one row a minute, an unchanged state and message are not
+  rewritten within 60 seconds.
+- **Component.** Created on the first refresh as a push component with
+  `stale_after: 2m`, `stale_state: degraded`, group `Agent sessions`, name
+  `<machine> attention` and labels `console.derived: attention` and `machine`.
+  It is never rewritten, so an operator with `write` scope can change
+  `stale_after` with `PUT /api/components/{key}` and it sticks. A component
+  with that key but without the `console.derived` label is left alone
+  (counted in `console_attention_skipped_total{reason="not_derived"}`).
+- **Silence.** When the collector stops, nothing refreshes it and it goes stale
+  after 2 minutes: `stale (degraded)` with the last state, plus the stale badge.
+  It is `degraded`, not `down`, because the heartbeat component already goes
+  down for the same cause.
+- **Not writable by clients.** `POST /api/ingest` rejects a `result` record
+  whose key matches `claude.<machine>.attention` with `400`
+  `key is reserved for a derived component`, and stores nothing from the
+  batch. An allow-list such as `claude.machine-a.*` therefore limits which
+  machines a key can make appear. `POST /api/components/{key}/result` still
+  needs `write` scope (a `write` key can already delete the component).
+- **Cap.** At most 256 attention components exist. Above that no component is
+  created for a new machine (its sessions are still stored), counted in
+  `console_attention_skipped_total{reason="cap"}`, with one warning an hour
+  that has counts and no names. Use ingest allow-lists to bound machines.
+- **Notifications.** None by default. Derived checks emit no event, and the
+  [stale sweeper](#stale-notifications) skips derived components. Set
+  `CONSOLE_ATTENTION_NOTIFY=true` to let them notify on a transition and be
+  swept for staleness like any other component.
+- **No session support.** A store plugin (including `console-plugin-postgres`)
+  has no session support, so nothing is created, read or logged, and the Status
+  page has no `Agent sessions` group. A component left from a SQLite install
+  goes stale on its own.
+- **Clock.** The 15 minute window compares the server clock with the
+  collector's `last_event_at`, so a skewed collector shifts the window.
+- **Rollback.** There is no migration. Revert and delete the components with the
+  components API; until then they go stale like any push component.
+
 ## Checks and health states
 
 A **check** is one point-in-time observation:

@@ -140,6 +140,10 @@ func New(ctx context.Context, cfg config.Config, opts ...Option) (*App, error) {
 		}
 	}
 
+	// A nil Sessions (a store plugin) leaves the attention rollup off.
+	a.Status.SetSessions(sessions)
+	a.Status.SetDerivedNotify(cfg.AttentionNotify)
+
 	a.Flags.SetRecorder(rec)
 	a.Notify.SetRecorder(rec)
 

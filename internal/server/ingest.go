@@ -147,6 +147,9 @@ func (r *resultRecord) Validate(now time.Time) error {
 		return fmt.Errorf("key is longer than %d bytes", ingestMaxKeyBytes)
 	case !validIngestKey(r.Key):
 		return errors.New("key contains invalid characters")
+	case core.IsAttentionKey(r.Key):
+		// The attention rollup is derived by Console; no client may write it.
+		return errors.New("key is reserved for a derived component")
 	case r.State == nil:
 		return errors.New("state is required (0..3)")
 	}
@@ -185,6 +188,14 @@ func (r *resultRecord) ObservedAt() *time.Time { return r.observed }
 func (r *resultRecord) Apply(ctx context.Context, d ingestDeps) (time.Time, bool, error) {
 	check, applied, err := d.Status.IngestAt(ctx, r.Key, core.HealthState(*r.State), r.Message, r.Values, r.Unit, r.SeqN, r.observed)
 	return check.CheckedAt, applied, err
+}
+
+// attentionMachine is the machine whose attention rollup a heartbeat result
+// refreshes: the collector pushes claude.<machine>.heartbeat every cycle, so a
+// machine with no sessions still keeps its component fresh.
+func (r *resultRecord) attentionMachine() string {
+	m, _ := core.HeartbeatMachine(r.Key)
+	return m
 }
 
 // validIngestKey rejects control characters, which have no business in a
@@ -382,9 +393,13 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	results := make([]ingestResult, 0, n)
+	machines := newAttentionSet()
 	for i, rc := range recs {
 		appliedAt, applied, err := rc.Apply(r.Context(), deps)
 		s.invalidateStatus()
+		if err == nil {
+			machines.add(rc)
+		}
 		if err != nil {
 			if _, redact := rc.(redactedStoreError); redact {
 				s.log.Error("ingest store error", "index", i, "class", "store", "request_id", RequestID(r.Context()))
@@ -396,6 +411,8 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 				results = append(results, ingestResult{Index: j, Key: keys[j], Outcome: outcomeNotAttempted})
 			}
 			l.rejected = n - i
+			// Records before the failure are stored, so their rollup is refreshed.
+			s.refreshAttention(r.Context(), machines.list(), rec)
 			reply(http.StatusInternalServerError, ingestResponse{Error: "failed to store result", Results: results})
 			return
 		}
@@ -410,6 +427,7 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		}
 		results = append(results, res)
 	}
+	s.refreshAttention(r.Context(), machines.list(), rec)
 	reply(http.StatusOK, ingestResponse{Results: results})
 }
 

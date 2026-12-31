@@ -99,3 +99,41 @@ type CheckHistory interface {
 	// PruneChecks deletes old check rows per opts, in batches.
 	PruneChecks(ctx context.Context, opts PruneOptions) (PruneResult, error)
 }
+
+// SessionStore is the optional agent-session seam. It is not part of Store, so
+// plugin stores (which have no session RPCs) do not implement it and callers
+// reach it by type assertion on the concrete store, before obs.WrapStore.
+type SessionStore interface {
+	// UpsertSession inserts or updates the session keyed by (Machine,
+	// SessionID) in one statement and reports whether it changed anything.
+	// An incoming record with an older LastEventAt, or an equal one that
+	// would move a gone session out of gone, is a no-op (applied=false).
+	// On apply, a nil usage pointer or empty CostSource keeps the stored
+	// value (zero and unset on first insert), StartedAt keeps the earliest
+	// non-nil value, and UpdatedAt is the server clock. The caller validates
+	// with core.ValidateSession; the store never logs field values and its
+	// errors never contain them.
+	UpsertSession(ctx context.Context, s core.AgentSession) (applied bool, err error)
+	// ListSessions returns sessions newest first (last_event_at DESC, then
+	// machine, session_id), filtered by exact Machine and State. Limit
+	// defaults to 100 (also for a value below 1) and is capped at 1000. Every usage field of a
+	// returned session is non-nil, and an unset cost source reads "".
+	ListSessions(ctx context.Context, f core.SessionFilter) ([]core.AgentSession, error)
+}
+
+// Session list limits.
+const (
+	DefaultSessionLimit = 100
+	MaxSessionLimit     = 1000
+)
+
+// ClampSessionLimit applies the ListSessions limit rule.
+func ClampSessionLimit(n int) int {
+	switch {
+	case n <= 0:
+		return DefaultSessionLimit
+	case n > MaxSessionLimit:
+		return MaxSessionLimit
+	}
+	return n
+}

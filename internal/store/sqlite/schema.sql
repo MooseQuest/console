@@ -42,6 +42,44 @@ CREATE TABLE IF NOT EXISTS checks (
 CREATE INDEX IF NOT EXISTS idx_checks_component_checked_at
 	ON checks (component, checked_at DESC, id DESC);
 
+-- Agent sessions (docs/sessions.md). One row per (machine, session_id), kept
+-- until a retention job exists. Times use the fixed-width layout (see
+-- fmtKeyTime) because the upsert WHERE compares last_event_at as TEXT.
+CREATE TABLE IF NOT EXISTS agent_sessions (
+	machine         TEXT NOT NULL,
+	session_id      TEXT NOT NULL,
+	session_kind    TEXT NOT NULL DEFAULT '',
+	state           TEXT NOT NULL,
+	waiting_for     TEXT NOT NULL DEFAULT '',
+	permission_mode TEXT NOT NULL DEFAULT '',
+	model           TEXT NOT NULL DEFAULT '',
+	version         TEXT NOT NULL DEFAULT '',
+	name            TEXT NOT NULL DEFAULT '',
+	repo            TEXT NOT NULL DEFAULT '',
+	worktree        TEXT NOT NULL DEFAULT '',
+	started_at      TEXT,
+	last_event_at   TEXT NOT NULL,
+	updated_at      TEXT NOT NULL, -- server clock, set on every applied write
+	cost_usd_est    REAL NOT NULL DEFAULT 0,
+	cost_source     TEXT,
+	tokens_in             INTEGER NOT NULL DEFAULT 0,
+	tokens_out            INTEGER NOT NULL DEFAULT 0,
+	tokens_cache_read     INTEGER NOT NULL DEFAULT 0,
+	tokens_cache_creation INTEGER NOT NULL DEFAULT 0,
+	api_errors            INTEGER NOT NULL DEFAULT 0,
+	retries_exhausted     INTEGER NOT NULL DEFAULT 0,
+	tool_failures         INTEGER NOT NULL DEFAULT 0,
+	permission_prompts    INTEGER NOT NULL DEFAULT 0,
+	subagents_running     INTEGER NOT NULL DEFAULT 0,
+	subagents_done        INTEGER NOT NULL DEFAULT 0,
+	workflow_runs         INTEGER NOT NULL DEFAULT 0,
+	compactions           INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (machine, session_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_machine_last_event
+	ON agent_sessions (machine, last_event_at DESC);
+
 -- Managed API keys and the key-management audit trail (docs/design/auth.md
 -- section 5). These statements are idempotent, so they run on every open and
 -- are a no-op on a database that already has them; older binaries ignore the

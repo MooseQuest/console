@@ -46,7 +46,29 @@ simply never sees the new columns. Rolling back needs no data change (pruned
 history stays deleted). Store plugins must be rebuilt to carry `values`, `unit`
 and `observed_at`; one that is not rebuilt silently drops them.
 
+Existing SQLite and Postgres databases also gain a new `agent_sessions` table
+and one index on first start (`CREATE TABLE IF NOT EXISTS`; no existing table
+changes). It is additive: v0.8.1, v0.9.0 and the current Unreleased binaries
+never reference it, so rolling back needs no data change (`DROP TABLE
+agent_sessions` is optional).
+
 ### Added
+- Agent sessions store (groundwork; nothing writes to it yet). A new
+  `agent_sessions` table keyed by `(machine, session_id)` holds coding-agent
+  session state, usage counters and an optional `cost_source`, behind a new
+  optional `store.SessionStore` (`UpsertSession`, `ListSessions`) and
+  `core.ValidateSession`, which owns every field limit. An upsert is one
+  statement and is order-safe: a record with an older `last_event_at` changes
+  nothing, `gone` stays `gone` at an equal timestamp, and absent counters or
+  `cost_source` keep the stored values. The built-in SQLite store implements
+  it. **The Postgres implementation exists and is tested, but is not reachable
+  yet:** Postgres runs only as `console-plugin-postgres`, and the plugin
+  protocol has no session calls, so with a store plugin `App.Sessions` is nil.
+  The same is true of check history today. The HTTP ingest route for sessions
+  is a separate change.
+- **No retention yet.** `agent_sessions` keeps one row (roughly 300 bytes) per
+  session ever seen, and a `gone` session stays as a row. Nothing prunes the
+  table until a retention change lands. See [sessions](docs/sessions.md).
 - Check history. `GET /api/components/{key}/checks?since=&limit=` (`read`
   scope) returns a component's stored checks newest first, with `values`,
   `unit` and `observed_at`; `since` is an RFC 3339 time on `checked_at`

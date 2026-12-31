@@ -48,3 +48,40 @@ ALTER TABLE checks ADD COLUMN IF NOT EXISTS observed_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS checks_component_time
 	ON checks (component, checked_at DESC, id DESC);
+
+-- Agent sessions (docs/sessions.md). One row per (machine, session_id), kept
+-- until a retention job exists.
+CREATE TABLE IF NOT EXISTS agent_sessions (
+	machine         TEXT NOT NULL,
+	session_id      TEXT NOT NULL,
+	session_kind    TEXT NOT NULL DEFAULT '',
+	state           TEXT NOT NULL,
+	waiting_for     TEXT NOT NULL DEFAULT '',
+	permission_mode TEXT NOT NULL DEFAULT '',
+	model           TEXT NOT NULL DEFAULT '',
+	version         TEXT NOT NULL DEFAULT '',
+	name            TEXT NOT NULL DEFAULT '',
+	repo            TEXT NOT NULL DEFAULT '',
+	worktree        TEXT NOT NULL DEFAULT '',
+	started_at      TIMESTAMPTZ,
+	last_event_at   TIMESTAMPTZ NOT NULL,
+	updated_at      TIMESTAMPTZ NOT NULL, -- server clock, set on every applied write
+	cost_usd_est    DOUBLE PRECISION NOT NULL DEFAULT 0,
+	cost_source     TEXT,
+	tokens_in             BIGINT NOT NULL DEFAULT 0,
+	tokens_out            BIGINT NOT NULL DEFAULT 0,
+	tokens_cache_read     BIGINT NOT NULL DEFAULT 0,
+	tokens_cache_creation BIGINT NOT NULL DEFAULT 0,
+	api_errors            BIGINT NOT NULL DEFAULT 0,
+	retries_exhausted     BIGINT NOT NULL DEFAULT 0,
+	tool_failures         BIGINT NOT NULL DEFAULT 0,
+	permission_prompts    BIGINT NOT NULL DEFAULT 0,
+	subagents_running     BIGINT NOT NULL DEFAULT 0,
+	subagents_done        BIGINT NOT NULL DEFAULT 0,
+	workflow_runs         BIGINT NOT NULL DEFAULT 0,
+	compactions           BIGINT NOT NULL DEFAULT 0,
+	PRIMARY KEY (machine, session_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_machine_last_event
+	ON agent_sessions (machine, last_event_at DESC);

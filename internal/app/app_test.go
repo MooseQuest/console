@@ -7,7 +7,11 @@ import (
 
 	"github.com/moosequest/console/internal/auth"
 	"github.com/moosequest/console/internal/config"
+	"github.com/moosequest/console/internal/core"
 	"github.com/moosequest/console/internal/obs"
+	"github.com/moosequest/console/internal/store"
+	"github.com/moosequest/console/internal/store/postgres"
+	"github.com/moosequest/console/internal/store/sqlite"
 )
 
 func TestNewSetsObs(t *testing.T) {
@@ -87,4 +91,46 @@ func TestNewRegistersRuntimeCollector(t *testing.T) {
 	if !strings.Contains(sb.String(), `console_build_info{version="v9.9.9"} 1`) {
 		t.Fatalf("missing build_info:\n%s", sb.String())
 	}
+}
+
+func TestNewSetsSessionsForSQLite(t *testing.T) {
+	cfg := config.Default()
+	cfg.DB = ":memory:"
+	a, err := New(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if a.Sessions == nil {
+		t.Fatal("App.Sessions is nil for the SQLite store")
+	}
+	if _, err := a.Sessions.ListSessions(context.Background(), core.SessionFilter{}); err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+}
+
+// pluginLike mirrors the plugin client: it embeds the store.Store interface,
+// so only Store's methods are promoted.
+type pluginLike struct{ store.Store }
+
+func TestSessionStoreOf(t *testing.T) {
+	sq, err := sqlite.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sq.Close()
+	if sessionStoreOf(sq) == nil {
+		t.Error("SQLite store: want a SessionStore")
+	}
+	// Wrapping hides the optional interface, which is why New detects it
+	// before obs.WrapStore.
+	if sessionStoreOf(obs.WrapStore(sq, obs.Nop)) != nil {
+		t.Error("obs-wrapped store should not expose SessionStore")
+	}
+	if sessionStoreOf(pluginLike{sq}) != nil {
+		t.Error("plugin-style store: want nil")
+	}
+	// The Postgres backend implements SessionStore, but it is only reachable
+	// through console-plugin-postgres, whose host-side client does not.
+	var _ store.SessionStore = (*postgres.Store)(nil)
 }

@@ -6,6 +6,7 @@ overview.
 
 - [Components](#components)
 - [Dashboard grouping](#dashboard-grouping)
+- [Trend sparklines](#trend-sparklines)
 - [Providers](#providers)
 - [The http provider](#the-http-provider)
 - [The cloudflare-workers provider](#the-cloudflare-workers-provider)
@@ -102,6 +103,61 @@ anything else stops startup with an error that names the variable.
   `Reload`), and Check now needs JavaScript. There is deliberately no
   `<meta http-equiv="refresh">`: it would reset scroll and focus on every tick
   and cannot be turned off.
+
+### Trend sparklines
+
+When a component's checks carry numeric `values` (see
+[checks and health states](#checks-and-health-states)), the Status page adds a
+**Trend** column with a small inline chart of the recent checks and the latest
+value beside it. It is plain server-rendered SVG: no script, no charting
+library, nothing the strict Content Security Policy has to allow, and the same
+markup appears in the auto-refresh fragment and after Check now.
+
+- **What is plotted.** One series per component: the value name present on the
+  most of the recent checks (ties go to the first name alphabetically), in the
+  unit of the newest check that has it. Other names are listed in the text
+  summary. The x axis is time, so a collector that went quiet shows as a gap
+  (the line breaks where a check has no value or the gap is over 3 times the
+  median interval). The y axis fits the range; a flat or nearly flat line is
+  drawn in the middle so noise does not look like drama (the real range is in
+  the summary).
+- **Problems are marked by shape, not color alone.** A run of checks in the same
+  non-operational state is one marker: a bar on the baseline for `down`, as
+  wide as the outage; a triangle on the line for `degraded`; a hollow circle on
+  the baseline for `unknown`. At most 12 markers are drawn (down first, then the
+  newest); the summary counts them all.
+- **Window.** `CONSOLE_STATUS_SPARKLINE_POINTS` (default `60`) is how many
+  recent checks are read per component. `0` or `off` turns sparklines off;
+  otherwise `10` to `240`, anything else stops startup with an error that names
+  the variable. The time the chart covers is whatever those checks span (60
+  checks at 30 seconds is about 30 minutes) and the summary says so.
+- **Nothing to draw, nothing shown.** A component needs at least two checks that
+  carry the series. Rows without a chart keep an empty cell, with no dash, no
+  placeholder and no error. If no row on the page has a chart the column is not
+  rendered and the page is exactly what it is without this feature. A component
+  with no `values` is only looked up when it is down, degraded, unknown or
+  stale, so an outage that reports no values still shows the line that led up
+  to it.
+- **Accessibility.** Each chart is an `img` named by the series and window
+  (`p95_ms, last 60 checks`) and described by a summary (`Last 60 checks over 29
+  minutes. Range 35.8 ms to 44.7 ms, latest value 41 ms. Down 2 periods, longest
+  12 minutes.`). The visible latest value is hidden from screen readers so the
+  cell is read once. The summary has no relative or wall-clock time, so a
+  refresh that changes nothing announces nothing. Charts add no tab stops.
+- **Cost.** History is read through the store's `ListChecks` (one query of at
+  most N rows per component, never the HTTP route) and kept in memory per
+  component: a component is read again only when its latest check changes. The
+  whole read phase has a 1 second budget; when a read fails or the budget runs
+  out, the affected rows render without a chart, the page still answers `200`
+  with no banner, a warning is logged, and the next build retries. A chart adds
+  about 1 KB to the page and to every fragment poll (500 charts is about
+  0.5 MB per fragment, which Console does not compress), so a long window or a
+  large fleet is better served by a longer `CONSOLE_STATUS_REFRESH`.
+- **Needs the built-in SQLite store.** Check history is not available through a
+  store plugin yet, including `console-plugin-postgres`
+  ([#171](https://github.com/MooseQuest/console/issues/171)). There the page has
+  no Trend column, no history query and no error, and looks exactly as it does
+  with sparklines off. Sparklines appear when that store gains history.
 
 ## Providers
 

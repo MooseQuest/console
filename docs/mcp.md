@@ -104,7 +104,7 @@ running them.
 | `get_component` | read | Get one component by key. |
 | `health_snapshot` | read | Aggregate health across components (worst-wins). |
 | `check_component` | read | Run one component's health check now. |
-| `sessions_list` | read | List agent sessions (`machine`, `state` as a comma list, `order` `newest` or `oldest`, `limit` 1 to 500, default 100). |
+| `sessions_list` | read | List agent sessions (`machine`, `state` as a comma list, `order` `newest` or `oldest`, `limit` 1 to 500, default 100; a `limit` of 0 means the default, unlike the HTTP route, where it is a `400`). |
 | `sessions_waiting` | read | Sessions blocked on the user (`needs_you`), longest-waiting first, with `waiting_seconds`. `include_your_turn` adds sessions waiting for the next prompt; `machine` and `limit` filter. |
 | `create_flag` | write | Create a flag (`key`, `scope`, `rollout`, `enabled`, …). |
 | `set_flag_enabled` | write | Enable or disable a flag. |

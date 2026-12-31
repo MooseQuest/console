@@ -49,6 +49,10 @@ type Server struct {
 	patterns []string
 	// frag is the shared Status fragment cache (see status_fragment.go).
 	frag fragmentCache
+	// spark memoizes Status sparklines per component (see sparkline.go).
+	spark sparkMemo
+	// sparkBudget overrides the history read budget when set (tests only).
+	sparkBudget time.Duration
 }
 
 // New builds a Server over a. It parses the embedded dashboard templates and

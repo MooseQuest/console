@@ -166,13 +166,13 @@ type sessionsListInput struct {
 	Machine string `json:"machine,omitempty" jsonschema:"only sessions of this machine (lowercase letters, digits, - and _)"`
 	State   string `json:"state,omitempty" jsonschema:"comma-separated states to include: working, your_turn, needs_you, failed, stopped, gone (default all)"`
 	Order   string `json:"order,omitempty" jsonschema:"newest (default) or oldest by last event"`
-	Limit   int    `json:"limit,omitempty" jsonschema:"most sessions to return, 1 to 500 (default 100)"`
+	Limit   int    `json:"limit,omitempty" jsonschema:"most sessions to return, 1 to 500; omitted or 0 means the default of 100"`
 }
 
 type sessionsWaitingInput struct {
 	Machine         string `json:"machine,omitempty" jsonschema:"only sessions of this machine (lowercase letters, digits, - and _)"`
 	IncludeYourTurn bool   `json:"include_your_turn,omitempty" jsonschema:"also include sessions in your_turn (finished, waiting for the next prompt); default false"`
-	Limit           int    `json:"limit,omitempty" jsonschema:"most sessions to return, 1 to 500 (default 100)"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"most sessions to return, 1 to 500; omitted or 0 means the default of 100"`
 }
 
 // sessionView is one session as the tools return it: the allow-listed

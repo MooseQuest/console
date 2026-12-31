@@ -53,6 +53,16 @@ never reference it, so rolling back needs no data change (`DROP TABLE
 agent_sessions` is optional).
 
 ### Added
+- Status page sparklines. Components whose checks carry numeric `values` get a
+  Trend column: a server-rendered inline-SVG chart of the last
+  `CONSOLE_STATUS_SPARKLINE_POINTS` checks (default `60`; `0` or `off` disables
+  it; otherwise `10` to `240`), with shape markers for down, degraded and
+  unknown periods and a text alternative (title plus range and latest value).
+  It also renders in the auto-refresh fragment and after Check now. History is
+  read through `ListChecks`, kept in memory per component and read again only
+  when the component's latest check changes. A store without check history (a
+  store plugin, including `console-plugin-postgres`, until #171) shows no
+  column and no error. See [status](docs/status.md#trend-sparklines).
 - Read sessions. `GET /api/sessions` (`read` scope; `ingest` keys get `403`)
   lists agent sessions as `{sessions, count, truncated, generated_at}` with
   filters `machine`, `state` (comma-separated), `order` (`newest` or `oldest`)

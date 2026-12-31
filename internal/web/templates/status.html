@@ -24,7 +24,7 @@
      delay. */}}
 {{define "status-fragment"}}{{if .OOB}}<div id="refresh-alert" hx-swap-oob="innerHTML"></div>{{end}}
 {{if .LostClass}}<div class="alert refresh-lost {{.LostClass}}" role="alert"><strong>Updates have stopped.</strong> <span>The last successful update was <time datetime="{{.UpdatedISO}}">{{.Updated}}</time>. The page will keep retrying.</span> <a href="/status">Reload page</a></div>{{end}}
-<p class="refresh-note">Updated <time datetime="{{.UpdatedISO}}">{{.Updated}}</time></p>
+<p class="refresh-note{{if .Trend}} has-trend{{end}}">Updated <time datetime="{{.UpdatedISO}}">{{.Updated}}</time></p>
 {{range .Groups}}{{template "group-section" .}}{{else}}
 <div class="panel-empty">
   <p>No components yet.</p>
@@ -41,7 +41,7 @@
      with worst-state summary, then the table. Data is a groupView (see ui.go).
      "Check now" swaps the whole section so the summary never goes stale. */}}
 {{define "group-section"}}
-<section class="group" id="group-{{.Slug}}"{{if .Headless}} aria-label="Components"{{else}} aria-labelledby="group-{{.Slug}}-h"{{end}}>
+<section class="group{{if .Trend}} has-trend{{end}}" id="group-{{.Slug}}"{{if .Headless}} aria-label="Components"{{else}} aria-labelledby="group-{{.Slug}}-h"{{end}}>
   {{if not .Headless}}
   <div class="group-head">
     <h3 id="group-{{.Slug}}-h"{{if .Ungrouped}} class="ungrouped"{{end}}>{{.Name}}</h3>
@@ -54,7 +54,8 @@
       <tr>
         <th>Component</th>
         <th>State</th>
-        <th class="num">Latency</th>
+        <th class="num">Latency</th>{{if .Trend}}
+        <th title="Primary numeric value over the recent checks">Trend</th>{{end}}
         <th>Last checked</th>
         <th><span class="sr-only">Actions</span></th>
       </tr>
@@ -81,7 +82,8 @@
     {{if .HasCheck}}<div class="muted">last reported: {{.LastState.String}}</div>{{end}}
     {{else}}<span class="state-label">{{.State.String}}</span>{{end}}
   </td>
-  <td class="num">{{if .HasCheck}}{{.Latency}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td class="num">{{if .HasCheck}}{{.Latency}}{{else}}<span class="muted">—</span>{{end}}</td>{{if .Trend}}
+  <td class="trend">{{with .Spark}}{{template "spark" .}}{{end}}</td>{{end}}
   <td>{{if .HasCheck}}<time datetime="{{.CheckedAtISO}}" title="{{.CheckedAtISO}}">{{.CheckedAtText}}</time>{{else}}<span class="muted">never</span>{{end}}
     {{if .AgeShort}}<div><span class="age-badge" title="{{if .AgeSinceAdded}}Added{{else}}Last result{{end}} {{.AgeRefISO}}"><span aria-hidden="true">stale · <time datetime="{{.AgeISO}}">{{.AgeShort}}</time> {{if .AgeSinceAdded}}since added{{else}}ago{{end}}</span><span class="sr-only">{{if .AgeSinceAdded}}no result since added, {{.AgeSpoken}} ago{{else}}last result {{.AgeSpoken}} ago{{end}}</span></span></div>{{end}}</td>
   <td class="right">
@@ -95,3 +97,11 @@
   </td>
 </tr>
 {{end}}
+
+{{/* spark is one inline-SVG sparkline (a sparkView, see sparkline.go). It is
+     plain markup: classes and presentation attributes only, no style attribute,
+     no script, so the strict CSP applies unchanged. The svg is the text
+     alternative (title + desc); the visible latest value is aria-hidden so a
+     screen reader says the cell once. Keep it on few lines: it repeats per row
+     and every poll carries it. */}}
+{{define "spark"}}<span class="spark"><svg class="spark-svg" viewBox="0 0 112 28" width="112" height="28" role="img" focusable="false" aria-labelledby="sp-{{.ID}}-t sp-{{.ID}}-d"><title id="sp-{{.ID}}-t">{{.Title}}</title><desc id="sp-{{.ID}}-d">{{.Desc}}</desc>{{range .Lines}}<polyline class="spark-line" points="{{.}}"/>{{end}}{{range .Marks}}{{if eq .Kind "down"}}<rect class="spark-down" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="3"/>{{else if eq .Kind "degraded"}}<path class="spark-degraded" d="{{.D}}"/>{{else}}<circle class="spark-unknown" cx="{{.X}}" cy="{{.Y}}" r="2"/>{{end}}{{end}}{{range .Dots}}{{if .Now}}<circle class="spark-now" cx="{{.X}}" cy="{{.Y}}" r="2.5"/>{{else}}<circle class="spark-pt" cx="{{.X}}" cy="{{.Y}}" r="1.5"/>{{end}}{{end}}</svg><span class="spark-val" aria-hidden="true">{{.Label}}</span></span>{{end}}

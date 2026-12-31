@@ -365,8 +365,10 @@ history and the API.
 Exactly 15 minutes counts as recent; 15 minutes and one nanosecond does not.
 `your_turn`, `working`, `stopped`, `gone` and older failures are ignored. The
 state is never `down`. The message holds counts only, never a session name,
-repo, worktree or id. The check also carries `values` `needs_you` and `failed`
-(unit `sessions`), so the Trend column plots them.
+repo, worktree or id. The check also carries `values` (unit `sessions`):
+`attention` (the sum, above zero exactly when the row is degraded),
+`needs_you` and `failed`. The Trend column plots `attention`; the other two
+are named in its text alternative.
 
 - **When.** Console recomputes it after the records of an `POST /api/ingest`
   batch are stored, for each machine the batch names in a `session` record or

@@ -67,8 +67,13 @@ func TestIngestAttentionCreatesAndDegrades(t *testing.T) {
 		t.Errorf("component = %+v", c)
 	}
 	ck := e.latest(t, attA)
-	if ck.State != core.StateDegraded || ck.Message != "1 needs you" || ck.Values["needs_you"] != 1 {
+	if ck.State != core.StateDegraded || ck.Message != "1 needs you" || ck.Values["needs_you"] != 1 || ck.Values["attention"] != 1 {
 		t.Errorf("check = %+v", ck)
+	}
+	// The Trend column charts the total that drives the state, not "failed"
+	// (the first of the two counts alphabetically).
+	if got := pickSeries([]core.Check{ck}); got != "attention" {
+		t.Errorf("sparkline series = %q, want attention", got)
 	}
 	if _, ok := e.component(t, attB); ok {
 		t.Error("machine-b component created by a machine-a batch")

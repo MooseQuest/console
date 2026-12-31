@@ -150,7 +150,7 @@ func TestAttentionDegradesAndRecovers(t *testing.T) {
 	f.put("machine-b", "s3", core.SessionNeedsYou, f.base)
 	f.refresh("machine-a")
 	ck := f.latest("machine-a")
-	if ck.State != core.StateDegraded || ck.Message != "1 needs you, 1 failed" || ck.Values["needs_you"] != 1 || ck.Values["failed"] != 1 {
+	if ck.State != core.StateDegraded || ck.Message != "1 needs you, 1 failed" || ck.Values["needs_you"] != 1 || ck.Values["failed"] != 1 || ck.Values["attention"] != 2 {
 		t.Errorf("check = %+v", ck)
 	}
 	f.put("machine-a", "s1", core.SessionWorking, f.base)

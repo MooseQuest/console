@@ -126,8 +126,15 @@ func (e *Engine) RefreshAttention(ctx context.Context, machine string) (Attentio
 		State:     roll.State,
 		Message:   roll.Message,
 		CheckedAt: now.UTC(),
-		Values:    map[string]float64{"needs_you": float64(roll.NeedsYou), "failed": float64(roll.Failed)},
-		Unit:      "sessions",
+		// attention (needs_you + recent failed) is above zero exactly when the
+		// row is degraded. It sorts first, so the Status page Trend column,
+		// which plots the first name on a tie, charts it.
+		Values: map[string]float64{
+			"attention": float64(roll.NeedsYou + roll.Failed),
+			"needs_you": float64(roll.NeedsYou),
+			"failed":    float64(roll.Failed),
+		},
+		Unit: "sessions",
 	}
 	if e.att.notify {
 		prevState := core.StateUnknown

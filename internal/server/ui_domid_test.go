@@ -1,10 +1,13 @@
 package server
 
 import (
+	"context"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/moosequest/console/internal/core"
 )
 
 // htmx 2.0.11 looks a preserved element up with the selector "#"+id, so an id
@@ -95,5 +98,24 @@ func TestStatusIDsSafeUniqueAndConsistent(t *testing.T) {
 		if strings.Contains(body, `hx-target="#`) {
 			t.Errorf("%s: unexpected id-based hx-target", path)
 		}
+	}
+}
+
+// TestFlagToggleTargetHasNoKeySelector covers the same class of bug on the
+// Flags page: hx-target="#flag-a.b" reads ".b" as a class and misses the row,
+// so the toggle targets its own row with "closest tr" instead.
+func TestFlagToggleTargetHasNoKeySelector(t *testing.T) {
+	e := newRefreshEnv(t, 5e9)
+	for _, k := range []string{"checkout.new-flow", "svc:one", "plain"} {
+		if err := e.app.Flags.Create(context.Background(), core.Flag{Key: k, Scope: "global", Rollout: 100}); err != nil {
+			t.Fatalf("create flag %q: %v", k, err)
+		}
+	}
+	_, body := e.get(t, "/flags", nil)
+	if strings.Contains(body, `hx-target="#flag-`) {
+		t.Fatal("a flag toggle still targets a selector built from the key")
+	}
+	if n := strings.Count(body, `hx-target="closest tr"`); n != 3 {
+		t.Fatalf("%d toggles target closest tr, want 3", n)
 	}
 }

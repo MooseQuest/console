@@ -7,12 +7,15 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/moosequest/console/internal/app"
 	"github.com/moosequest/console/internal/config"
+	"github.com/moosequest/console/internal/core"
 	"github.com/moosequest/console/internal/netutil"
 	"github.com/moosequest/console/internal/pprofsrv"
 	"github.com/moosequest/console/internal/server"
@@ -170,9 +173,36 @@ func checkExposure(cfg config.Config) error {
 		"or set CONSOLE_AUTH=disabled if an authenticating proxy fronts Console", strings.Join(exposed, ", "))
 }
 
+// displayDB renders the store location for the startup line with any
+// credential removed: a URL's userinfo password and password query
+// parameters, and a key/value DSN's password value, become "xxxxx". A plain
+// SQLite path is shown as is.
 func displayDB(db string) string {
 	if db == "" {
 		return ":memory:"
 	}
-	return db
+	if u, err := url.Parse(db); err == nil && u.Scheme != "" && u.Host != "" {
+		if u.User != nil {
+			if _, ok := u.User.Password(); ok {
+				u.User = url.UserPassword(u.User.Username(), "xxxxx")
+			}
+		}
+		q := u.Query()
+		changed := false
+		for k := range q {
+			if core.IsSecretConfigKey(k) {
+				q.Set(k, "xxxxx")
+				changed = true
+			}
+		}
+		if changed {
+			u.RawQuery = q.Encode()
+		}
+		return u.String()
+	}
+	return kvPasswordRE.ReplaceAllString(db, "${1}xxxxx")
 }
+
+// kvPasswordRE matches a password in a key/value DSN ("host=h password=s"),
+// quoted or not.
+var kvPasswordRE = regexp.MustCompile(`(?i)(\bpassword\s*=\s*)('(?:[^'\\]|\\.)*'|\S+)`)

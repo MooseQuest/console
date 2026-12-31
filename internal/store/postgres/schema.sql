@@ -50,7 +50,7 @@ CREATE INDEX IF NOT EXISTS checks_component_time
 	ON checks (component, checked_at DESC, id DESC);
 
 -- Agent sessions (docs/sessions.md). One row per (machine, session_id), kept
--- until a retention job exists.
+-- until pruned (see agent_session_daily).
 CREATE TABLE IF NOT EXISTS agent_sessions (
 	machine         TEXT NOT NULL,
 	session_id      TEXT NOT NULL,
@@ -85,3 +85,25 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_machine_last_event
 	ON agent_sessions (machine, last_event_at DESC);
+
+-- Daily rollups of agent_sessions (docs/sessions.md). One row per machine, local
+-- day and cost source; counts and sums only, no session values. A session counts
+-- toward the server-local day of its last_event_at. Additive: older binaries
+-- never reference this table.
+CREATE TABLE IF NOT EXISTS agent_session_daily (
+	machine               TEXT NOT NULL,
+	day                   TEXT NOT NULL, -- server-local YYYY-MM-DD
+	cost_source           TEXT NOT NULL DEFAULT '', -- '' = unknown
+	sessions              BIGINT NOT NULL DEFAULT 0,
+	cost_usd_est          DOUBLE PRECISION NOT NULL DEFAULT 0,
+	tokens_in             BIGINT NOT NULL DEFAULT 0,
+	tokens_out            BIGINT NOT NULL DEFAULT 0,
+	tokens_cache_read     BIGINT NOT NULL DEFAULT 0,
+	tokens_cache_creation BIGINT NOT NULL DEFAULT 0,
+	finalized             BOOLEAN NOT NULL DEFAULT FALSE,
+	computed_at           TIMESTAMPTZ NOT NULL, -- server clock
+	PRIMARY KEY (machine, day, cost_source)
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_session_daily_day
+	ON agent_session_daily (day);

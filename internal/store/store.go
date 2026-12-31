@@ -100,6 +100,34 @@ type CheckHistory interface {
 	PruneChecks(ctx context.Context, opts PruneOptions) (PruneResult, error)
 }
 
+// SessionRetention is the optional session retention seam: daily rollups and
+// pruning of agent_sessions. It is separate from SessionStore so that contract
+// and any fake store stay unchanged. Plugin stores do not implement it and
+// callers reach it by type assertion on the concrete store, before
+// obs.WrapStore. No method logs or returns a session field value.
+type SessionRetention interface {
+	// RollupSessionDay replaces the rollup rows of one local day with the
+	// per-(machine, cost_source) totals of the sessions whose last_event_at is
+	// in [from, to), in one transaction. finalize stores the rows as
+	// finalized. It writes nothing when the day already has a finalized row,
+	// and a day with no sessions ends with no rollup rows. It returns the
+	// number of rows written.
+	RollupSessionDay(ctx context.Context, day string, from, to time.Time, finalize bool) (rows int, err error)
+	// NextSessionTime is the smallest last_event_at that is not before from
+	// (ok=false when there is none). Callers walk the populated days with it.
+	NextSessionTime(ctx context.Context, from time.Time) (t time.Time, ok bool, err error)
+	// PruneSessions deletes rows whose last_event_at AND updated_at are both
+	// before opts.Before, in batches (BatchSize, Pause, DryRun as for
+	// PruneChecks; MaxPerComponent is ignored). A zero Before deletes nothing.
+	PruneSessions(ctx context.Context, opts PruneOptions) (PruneResult, error)
+	// PruneSessionRollups deletes rollup rows whose day is before beforeDay
+	// ("YYYY-MM-DD"), or counts them when dryRun is set.
+	PruneSessionRollups(ctx context.Context, beforeDay string, dryRun bool) (int64, error)
+	// ListSessionRollups returns the rollup rows of fromDay..toDay inclusive,
+	// ordered by day, machine, cost_source.
+	ListSessionRollups(ctx context.Context, fromDay, toDay string) ([]core.SessionDay, error)
+}
+
 // SessionStore is the optional agent-session seam. It is not part of Store, so
 // plugin stores (which have no session RPCs) do not implement it and callers
 // reach it by type assertion on the concrete store, before obs.WrapStore.

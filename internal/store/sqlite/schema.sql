@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS idx_checks_component_checked_at
 	ON checks (component, checked_at DESC, id DESC);
 
 -- Agent sessions (docs/sessions.md). One row per (machine, session_id), kept
--- until a retention job exists. Times use the fixed-width layout (see
+-- until pruned (see agent_session_daily). Times use the fixed-width layout (see
 -- fmtKeyTime) because the upsert WHERE compares last_event_at as TEXT.
 CREATE TABLE IF NOT EXISTS agent_sessions (
 	machine         TEXT NOT NULL,
@@ -79,6 +79,28 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_machine_last_event
 	ON agent_sessions (machine, last_event_at DESC);
+
+-- Daily rollups of agent_sessions (docs/sessions.md). One row per machine, local
+-- day and cost source; counts and sums only, no session values. A session counts
+-- toward the server-local day of its last_event_at. Additive: older binaries
+-- never reference this table.
+CREATE TABLE IF NOT EXISTS agent_session_daily (
+	machine               TEXT NOT NULL,
+	day                   TEXT NOT NULL, -- server-local YYYY-MM-DD
+	cost_source           TEXT NOT NULL DEFAULT '', -- '' = unknown
+	sessions              INTEGER NOT NULL DEFAULT 0,
+	cost_usd_est          REAL NOT NULL DEFAULT 0,
+	tokens_in             INTEGER NOT NULL DEFAULT 0,
+	tokens_out            INTEGER NOT NULL DEFAULT 0,
+	tokens_cache_read     INTEGER NOT NULL DEFAULT 0,
+	tokens_cache_creation INTEGER NOT NULL DEFAULT 0,
+	finalized             INTEGER NOT NULL DEFAULT 0,
+	computed_at           TEXT NOT NULL, -- server clock
+	PRIMARY KEY (machine, day, cost_source)
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_session_daily_day
+	ON agent_session_daily (day);
 
 -- Managed API keys and the key-management audit trail (docs/design/auth.md
 -- section 5). These statements are idempotent, so they run on every open and

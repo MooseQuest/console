@@ -483,6 +483,11 @@ console checks prune --older-than 7d      # one-off, overrides the config (only 
 console checks prune --max-rows 500       # keep the newest 500 per component
 ```
 
+Agent sessions have their own retention and daily rollups, configured
+separately (`CONSOLE_SESSION_RETENTION_DAYS`, default `30`, and
+`CONSOLE_SESSION_ROLLUP_RETENTION_DAYS`, default `365`); see
+[sessions](sessions.md#retention-and-daily-rollups).
+
 ## Snapshot aggregation
 
 A **snapshot** reads the *latest* check per component and aggregates them into
@@ -516,6 +521,8 @@ console status check [<key>]      # one component, or all when omitted
 console status snapshot
 console status delete <key>
 console checks prune [--older-than 30d] [--max-rows N] [--dry-run]
+console sessions prune [--older-than 30d] [--dry-run]
+console sessions rollup [--day YYYY-MM-DD]
 ```
 
 ```bash

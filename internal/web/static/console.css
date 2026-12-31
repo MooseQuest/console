@@ -439,3 +439,44 @@ input:focus-visible, select:focus-visible, a:focus-visible, [tabindex="-1"]:focu
 .panel-body p a:not(.btn) { text-decoration: underline; }
 .presets a { margin-right: var(--c-3); text-decoration: underline; }
 .presets a.current { font-weight: 700; text-decoration: none; }
+
+/* ---- status groups (#155) ---- */
+
+.group { border-top: 1px solid var(--c-line-2); }
+.group:first-of-type { border-top: 0; }
+.group-head {
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: var(--c-1) var(--c-3);
+  padding: var(--c-3) var(--c-5);
+  background: var(--c-surface);
+  border-bottom: 1px solid var(--c-line);
+}
+.group-head h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+.group-head h3.ungrouped { color: var(--c-ink-2); }
+.group-summary { font-size: 0.867rem; color: var(--c-ink-2); }
+.group-summary .state-label { font-weight: 600; color: var(--c-ink); }
+.group-count { font-size: 0.867rem; color: var(--c-muted); }
+.group table { table-layout: fixed; }
+.group th:nth-child(1) { width: 27%; }
+.group th:nth-child(2) { width: 20%; }
+.group th:nth-child(3) { width: 12%; }
+.group th:nth-child(4) { width: 23%; }
+.group th:nth-child(5) { width: 18%; }
+.group th, .group td { padding-left: var(--c-4); padding-right: var(--c-4); }
+.group .btn { white-space: nowrap; }
+.group td.num, .group th.num { text-align: right; font-variant-numeric: tabular-nums; }
+/* In-flight "Check now" (hx-sync drops repeat clicks; the button stays enabled
+   so it keeps keyboard focus). Busy = dashed border + progress cursor; text
+   colors are untouched so contrast stays at the normal level. */
+.group .btn.htmx-request { border-style: dashed; border-color: var(--c-ink-2); cursor: progress; }
+.group .btn.htmx-request::after { content: "\2026"; }
+.group td time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Narrow viewports: keep header words whole (no per-letter breaks, no overlap)
+   and let the section scroll sideways rather than crush the columns. */
+@media (max-width: 760px) {
+  .group { overflow-x: auto; }
+  .group table { table-layout: auto; min-width: 600px; }
+  .group th { white-space: nowrap; }
+}
+.panel-empty { padding: var(--c-5); }
+.panel-empty p { margin: 0 0 var(--c-2); }

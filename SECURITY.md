@@ -42,7 +42,7 @@ Three living documents cover Console's security posture:
   checklists.
 - [**Supply-chain security SOP**](docs/security/supply-chain.md) — dependency
   policy, `govulncheck`, Dependabot, pinned GitHub Actions SHAs, build/release
-  integrity, and the htmx-from-CDN risk.
+  integrity, and the vendored htmx script.
 
 ## Reporting a vulnerability
 

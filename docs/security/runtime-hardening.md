@@ -285,23 +285,21 @@ headers are set on every response:
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` |
 | `Content-Security-Policy` | see below |
 
-`Content-Security-Policy` is already a restrictive CSP with a single CDN
-exception for htmx:
+`Content-Security-Policy` allows only assets served by Console itself:
 
 ```
-default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'
+default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'
 ```
 
-The only non-`'self'` source is `https://unpkg.com` for the CDN-loaded htmx
-script; that exception will be removed when htmx is vendored (see below).
+External and inline scripts are both blocked. The only non-`'self'` source is
+`data:` for images.
 
-### htmx CDN and CSP — 🔜 Planned
+### Vendored htmx — ✅ Done (Unreleased)
 
-The dashboard loads htmx from `https://unpkg.com`. Once htmx is vendored into
-`internal/web/static/` (see [supply-chain.md](supply-chain.md)), the CSP will
-be updated to disallow external script sources and inline scripts. The `<script>`
-tag will include an `integrity=` SRI hash for belt-and-suspenders protection
-against a tampered embedded asset.
+htmx is embedded in the binary and served from `/static/`, so the dashboard
+makes no third-party requests and works offline. The `<script>` tag carries an
+`integrity=` SRI hash, and htmx runs with `allowEval` off. See
+[supply-chain.md](supply-chain.md#vendored-htmx) for how to update it.
 
 ---
 
@@ -408,4 +406,4 @@ hosts prefer an SSH tunnel to the loopback address over the override.
 | `localhost` trusted by name | Low | Loopback check does not resolve `localhost`; use `127.0.0.1` |
 | pprof exposure | Medium | ✅ Opt-in, separate loopback-only listener (override required for remote) |
 | Security headers | Low | ✅ Restrictive headers + CSP middleware added (v0.2.1) |
-| htmx from CDN without SRI | Low | 🔜 Vendor + SRI; drop the CDN CSP exception |
+| htmx from CDN without SRI | Low | ✅ Vendored with SRI; CDN dropped from the CSP (Unreleased) |

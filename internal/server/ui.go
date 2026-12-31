@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -149,6 +150,18 @@ type componentView struct {
 	// Push is true for components that report their own state; they have no
 	// "Check now" button.
 	Push bool
+
+	// Age* describe the stale badge and are set only when Stale is true and the
+	// reference time is known. AgeRef is the last result's time, or the
+	// component's creation time when nothing was ever pushed (AgeSinceAdded).
+	// They are a pure function of (AgeRef, now), floored to the minute, so the
+	// rendered badge is identical for unchanged data within one minute.
+	AgeRef        time.Time
+	AgeRefISO     string
+	AgeShort      string
+	AgeSpoken     string
+	AgeISO        string
+	AgeSinceAdded bool
 }
 
 // statusData drives the Status page.
@@ -376,7 +389,7 @@ func (s *Server) handleCheckComponentUI(w http.ResponseWriter, r *http.Request) 
 			if comp.Provider == core.ProviderPush {
 				views = append(views, s.componentViewFor(ctx, c))
 			} else {
-				views = append(views, viewOf(c, check, true))
+				views = append(views, viewOf(c, check, true, s.app.Status.Now()))
 			}
 			continue
 		}
@@ -398,7 +411,8 @@ func (s *Server) handleCheckComponentUI(w http.ResponseWriter, r *http.Request) 
 const statusTimeLayout = "2006-01-02 15:04:05 UTC"
 
 // viewOf builds the table view from a component and its effective check.
-func viewOf(comp core.Component, check core.Check, hasCheck bool) componentView {
+// now is the engine clock that decided staleness; it only feeds the stale badge.
+func viewOf(comp core.Component, check core.Check, hasCheck bool, now time.Time) componentView {
 	v := componentView{
 		Key:       comp.Key,
 		Name:      comp.Name,
@@ -417,7 +431,68 @@ func viewOf(comp core.Component, check core.Check, hasCheck bool) componentView 
 	if check.LastState != nil {
 		v.LastState = *check.LastState
 	}
+	// For a stale check, CheckedAt is the last result's time or, when nothing
+	// was pushed, the component's creation time (see core.EvaluateStale).
+	if check.Stale && !check.CheckedAt.IsZero() {
+		v.AgeRef = check.CheckedAt.UTC()
+		v.AgeRefISO = v.AgeRef.Format(time.RFC3339)
+		v.AgeShort, v.AgeSpoken, v.AgeISO = formatAge(now.Sub(check.CheckedAt))
+		v.AgeSinceAdded = !hasCheck
+	}
 	return v
+}
+
+// formatAge renders an age for the stale badge: a short form ("4m", "1h 5m",
+// "2d 3h"), a spoken form for screen readers ("4 minutes") and an ISO 8601
+// duration for <time datetime> at minute precision. The age is floored, never
+// rounded up; seconds are never shown; under a minute (or a zero or negative
+// age from clock skew) is "<1m". It is pure.
+func formatAge(d time.Duration) (short, spoken, iso string) {
+	mins := int64(d / time.Minute)
+	if mins <= 0 {
+		return "<1m", "less than a minute", "PT0M"
+	}
+	days, hours, m := mins/(60*24), mins/60%24, mins%60
+	plural := func(n int64, unit string) string {
+		if n == 1 {
+			return "1 " + unit
+		}
+		return strconv.FormatInt(n, 10) + " " + unit + "s"
+	}
+	switch {
+	case days > 0:
+		short = fmt.Sprintf("%dd", days)
+		spoken = plural(days, "day")
+		if hours > 0 {
+			short += fmt.Sprintf(" %dh", hours)
+			spoken += " " + plural(hours, "hour")
+		}
+	case hours > 0:
+		short = fmt.Sprintf("%dh", hours)
+		spoken = plural(hours, "hour")
+		if m > 0 {
+			short += fmt.Sprintf(" %dm", m)
+			spoken += " " + plural(m, "minute")
+		}
+	default:
+		short = fmt.Sprintf("%dm", m)
+		spoken = plural(m, "minute")
+	}
+	// ISO keeps the minutes (exact to the minute), dropping zero components.
+	iso = "P"
+	if days > 0 {
+		iso += fmt.Sprintf("%dD", days)
+	}
+	if hours > 0 || m > 0 {
+		iso += "T"
+		if hours > 0 {
+			iso += fmt.Sprintf("%dH", hours)
+		}
+		if m > 0 {
+			iso += fmt.Sprintf("%dM", m)
+		}
+	}
+	return short, spoken, iso
 }
 
 // componentViewFor builds the table view for one component from its effective
@@ -425,7 +500,7 @@ func viewOf(comp core.Component, check core.Check, hasCheck bool) componentView 
 // time, even when it is a stale push component.
 func (s *Server) componentViewFor(ctx context.Context, c core.Component) componentView {
 	_, err := s.app.Store.LatestCheck(ctx, c.Key)
-	return viewOf(c, s.app.Status.Evaluate(ctx, c), err == nil)
+	return viewOf(c, s.app.Status.Evaluate(ctx, c), err == nil, s.app.Status.Now())
 }
 
 // statusFor maps a core error to an HTTP status for the HTML routes (which emit

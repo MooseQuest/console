@@ -482,6 +482,7 @@ input:focus-visible, select:focus-visible, a:focus-visible, [tabindex="-1"]:focu
   .group table { table-layout: auto; min-width: 0; }
   .group th { white-space: nowrap; }
   .refresh-note { min-width: 600px; }
+  .group.has-trend, .refresh-note.has-trend { min-width: 820px; }
 }
 .panel-empty { padding: var(--c-5); }
 .panel-empty p { margin: 0 0 var(--c-2); }
@@ -531,3 +532,27 @@ input:focus-visible, select:focus-visible, a:focus-visible, [tabindex="-1"]:focu
 
 /* Stale badge under Last checked (#157): neutral, text carries the meaning. */
 .age-badge { display: inline-block; margin-top: var(--c-1); padding: 0 var(--c-2); border: 1px solid var(--c-muted); border-radius: var(--c-r-sm); background: var(--c-canvas-2); color: var(--c-ink); font-size: 0.8rem; line-height: 1.5; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Status sparklines (#158). Server-rendered inline SVG: styled here by class
+   (no style attribute, so the strict CSP holds). Shapes differ by state (bar,
+   triangle, ring), so color is never the only cue. */
+.group.has-trend th:nth-child(1) { width: 17%; }
+.group.has-trend th:nth-child(2) { width: 17%; }
+.group.has-trend th:nth-child(3) { width: 9%; }
+.group.has-trend th:nth-child(4) { width: 23%; }
+.group.has-trend th:nth-child(5) { width: 20%; }
+.group.has-trend th:nth-child(6) { width: 14%; }
+.spark { display: inline-flex; align-items: center; gap: var(--c-2); max-width: 100%; vertical-align: middle; }
+.spark-svg { display: block; flex: none; }
+.spark-line { fill: none; stroke: var(--c-muted); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.spark-pt { fill: var(--c-muted); }
+.spark-now { fill: var(--c-ink); }
+.spark-down { fill: var(--c-danger); stroke: var(--c-surface); stroke-width: 1; }
+.spark-degraded { fill: var(--c-discover); stroke: var(--c-surface); stroke-width: 1; }
+.spark-unknown { fill: none; stroke: var(--c-muted); stroke-width: 1.5; }
+.spark-val { max-width: 6.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.867rem; color: var(--c-ink-2); font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) {
+  .spark-line, .spark-unknown { stroke: CanvasText; }
+  .spark-pt, .spark-now, .spark-down, .spark-degraded { fill: CanvasText; }
+  .spark-down, .spark-degraded { stroke: Canvas; }
+}

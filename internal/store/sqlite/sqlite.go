@@ -112,6 +112,8 @@ func addMissingColumns(ctx context.Context, db *sql.DB) error {
 	adds := []struct{ table, column, ddl string }{
 		{"components", "grp", `ALTER TABLE components ADD COLUMN grp TEXT NOT NULL DEFAULT ''`},
 		{"components", "labels", `ALTER TABLE components ADD COLUMN labels TEXT NOT NULL DEFAULT '{}'`},
+		{"checks", "vals", `ALTER TABLE checks ADD COLUMN vals TEXT`},
+		{"checks", "unit", `ALTER TABLE checks ADD COLUMN unit TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, a := range adds {
 		var n int
@@ -471,6 +473,33 @@ func scanComponent(sc scanner) (core.Component, error) {
 	return c, nil
 }
 
+// marshalValues encodes check values; no values is NULL (not '{}') so rows
+// without values add no storage.
+func marshalValues(m map[string]float64) (any, error) {
+	if len(m) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, fmt.Errorf("marshal values: %w", err)
+	}
+	return string(b), nil
+}
+
+func unmarshalValues(s string) (map[string]float64, error) {
+	if s == "" || s == "{}" {
+		return nil, nil
+	}
+	var m map[string]float64
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		return nil, fmt.Errorf("unmarshal values: %w", err)
+	}
+	if len(m) == 0 {
+		return nil, nil
+	}
+	return m, nil
+}
+
 func marshalConfig(m map[string]string) (string, error) {
 	if len(m) == 0 {
 		return "{}", nil
@@ -501,10 +530,14 @@ func unmarshalConfig(s string) (map[string]string, error) {
 // RecordCheck appends a health-check observation.
 func (s *Store) RecordCheck(ctx context.Context, c core.Check) error {
 	c.CheckedAt = now(c.CheckedAt)
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO checks (component, state, message, latency, checked_at)
-		 VALUES (?, ?, ?, ?, ?)`,
-		c.Component, int(c.State), c.Message, int64(c.Latency), fmtTime(c.CheckedAt))
+	vals, err := marshalValues(c.Values)
+	if err != nil {
+		return fmt.Errorf("record check: %w", err)
+	}
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO checks (component, state, message, latency, checked_at, vals, unit)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		c.Component, int(c.State), c.Message, int64(c.Latency), fmtTime(c.CheckedAt), vals, c.Unit)
 	if err != nil {
 		return fmt.Errorf("record check: %w", err)
 	}
@@ -515,7 +548,7 @@ func (s *Store) RecordCheck(ctx context.Context, c core.Check) error {
 // core.ErrNotFound if it has none.
 func (s *Store) LatestCheck(ctx context.Context, component string) (core.Check, error) {
 	row := s.rdb.QueryRowContext(ctx,
-		`SELECT component, state, message, latency, checked_at
+		`SELECT component, state, message, latency, checked_at, vals, unit
 		 FROM checks WHERE component = ?
 		 ORDER BY checked_at DESC, id DESC LIMIT 1`, component)
 	c, err := scanCheck(row)
@@ -534,7 +567,7 @@ func (s *Store) LatestChecks(ctx context.Context) ([]core.Check, error) {
 	// Pick the row with the greatest id among the rows tied for the latest
 	// checked_at per component; id is monotonic so it breaks ties correctly.
 	rows, err := s.rdb.QueryContext(ctx,
-		`SELECT c.component, c.state, c.message, c.latency, c.checked_at
+		`SELECT c.component, c.state, c.message, c.latency, c.checked_at, c.vals, c.unit
 		 FROM checks c
 		 JOIN (
 			SELECT component, MAX(id) AS id
@@ -570,13 +603,17 @@ func scanCheck(sc scanner) (core.Check, error) {
 		state   int
 		latency int64
 		checked string
+		vals    sql.NullString
 	)
-	if err := sc.Scan(&c.Component, &state, &c.Message, &latency, &checked); err != nil {
+	if err := sc.Scan(&c.Component, &state, &c.Message, &latency, &checked, &vals, &c.Unit); err != nil {
+		return core.Check{}, err
+	}
+	var err error
+	if c.Values, err = unmarshalValues(vals.String); err != nil {
 		return core.Check{}, err
 	}
 	c.State = core.HealthState(state)
 	c.Latency = time.Duration(latency)
-	var err error
 	if c.CheckedAt, err = parseTime(checked); err != nil {
 		return core.Check{}, err
 	}

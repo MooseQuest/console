@@ -98,6 +98,8 @@ func checkToProto(c core.Check) *proto.Check {
 		Message:           c.Message,
 		LatencyNanos:      int64(c.Latency),
 		CheckedAtUnixNano: nanos(c.CheckedAt),
+		Values:            c.Values,
+		Unit:              c.Unit,
 	}
 }
 
@@ -108,5 +110,7 @@ func checkFromProto(p *proto.Check) core.Check {
 		Message:   p.Message,
 		Latency:   time.Duration(p.LatencyNanos),
 		CheckedAt: fromNanos(p.CheckedAtUnixNano),
+		Values:    p.Values,
+		Unit:      p.Unit,
 	}
 }

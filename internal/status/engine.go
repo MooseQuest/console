@@ -119,6 +119,10 @@ func (e *Engine) Run(ctx context.Context, comp core.Component) core.Check {
 		if check.Component == "" {
 			check.Component = comp.Key
 		}
+		// A provider is not a client: bad values are dropped, the check kept.
+		if ValidateValues(check.Values, check.Unit) != nil {
+			check.Values, check.Unit = nil, ""
+		}
 	} else {
 		check = core.Check{
 			Component: comp.Key,
@@ -144,15 +148,19 @@ var ErrInvalidIngest = errors.New("invalid result")
 // push that takes a component down (or brings it back) notifies exactly like a
 // pulled check. The check time is always the server's clock; callers cannot
 // supply one. The state must be one of the core.HealthState values (0..3) and
-// the message at most MaxIngestMessage bytes. An unknown key returns
+// the message at most MaxIngestMessage bytes. Optional values and unit are
+// checked by ValidateValues. An unknown key returns
 // core.ErrNotFound. If the result cannot be stored, Ingest returns the error so
 // the caller can push it again.
-func (e *Engine) Ingest(ctx context.Context, key string, state core.HealthState, message string) (core.Check, error) {
+func (e *Engine) Ingest(ctx context.Context, key string, state core.HealthState, message string, values map[string]float64, unit string) (core.Check, error) {
 	if state < core.StateUnknown || state > core.StateDown {
 		return core.Check{}, fmt.Errorf("%w: state must be 0..3", ErrInvalidIngest)
 	}
 	if len(message) > MaxIngestMessage {
 		return core.Check{}, fmt.Errorf("%w: message longer than %d bytes", ErrInvalidIngest, MaxIngestMessage)
+	}
+	if err := ValidateValues(values, unit); err != nil {
+		return core.Check{}, fmt.Errorf("%w: %s", ErrInvalidIngest, err)
 	}
 	comp, err := e.comps.GetComponent(ctx, key)
 	if err != nil {
@@ -164,6 +172,8 @@ func (e *Engine) Ingest(ctx context.Context, key string, state core.HealthState,
 		State:     state,
 		Message:   message,
 		CheckedAt: time.Now().UTC(),
+		Values:    values,
+		Unit:      unit,
 	}
 	if err := e.recordAndEmit(ctx, comp, prevState, check); err != nil {
 		return core.Check{}, fmt.Errorf("record result: %w", err)

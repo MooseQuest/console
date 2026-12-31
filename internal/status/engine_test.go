@@ -142,6 +142,47 @@ func TestEngineRunRecordsCheck(t *testing.T) {
 	}
 }
 
+// valuesProvider returns a fixed check carrying values and a unit.
+type valuesProvider struct {
+	values map[string]float64
+	unit   string
+}
+
+func (p *valuesProvider) Name() string { return "vals" }
+
+func (p *valuesProvider) Check(_ context.Context, comp core.Component) core.Check {
+	return core.Check{Component: comp.Key, State: core.StateDown, Message: "m", Values: p.values, Unit: p.unit}
+}
+
+func TestEngineRunStoresValidValues(t *testing.T) {
+	st := newFakeStore()
+	e := New(st, st, &valuesProvider{values: map[string]float64{"depth": 4}, unit: "jobs"})
+	check := e.Run(context.Background(), core.Component{Key: "api", Provider: "vals"})
+	if check.Unit != "jobs" || check.Values["depth"] != 4 {
+		t.Fatalf("check = %+v", check)
+	}
+	latest, _ := st.LatestCheck(context.Background(), "api")
+	if latest.Unit != "jobs" || latest.Values["depth"] != 4 {
+		t.Fatalf("recorded = %+v", latest)
+	}
+}
+
+func TestEngineRunDropsInvalidValuesKeepsCheck(t *testing.T) {
+	st := newFakeStore()
+	e := New(st, st, &valuesProvider{values: map[string]float64{"Bad Name": 1}, unit: "jobs"})
+	check := e.Run(context.Background(), core.Component{Key: "api", Provider: "vals"})
+	if check.State != core.StateDown || check.Values != nil || check.Unit != "" {
+		t.Fatalf("check = %+v, want down with values and unit dropped", check)
+	}
+	if st.recordCount() != 1 {
+		t.Fatalf("recorded %d checks, want 1", st.recordCount())
+	}
+	latest, _ := st.LatestCheck(context.Background(), "api")
+	if latest.State != core.StateDown || latest.Values != nil || latest.Unit != "" {
+		t.Fatalf("recorded = %+v", latest)
+	}
+}
+
 func TestEngineRunUnknownProvider(t *testing.T) {
 	st := newFakeStore()
 	e := New(st, st)

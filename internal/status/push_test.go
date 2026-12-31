@@ -51,7 +51,7 @@ func TestRunDoesNotOverwritePushedState(t *testing.T) {
 	ctx := context.Background()
 	comp := core.Component{Key: "job", Provider: core.ProviderPush, Config: pushCfg, CreatedAt: time.Now()}
 	_ = e.CreateComponent(ctx, comp)
-	if _, err := e.Ingest(ctx, "job", core.StateDegraded, "slow"); err != nil {
+	if _, err := e.Ingest(ctx, "job", core.StateDegraded, "slow", nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.Run(ctx, comp); got.State != core.StateDegraded || got.Stale {

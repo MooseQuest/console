@@ -260,6 +260,13 @@ curl -H "Authorization: Bearer $CONSOLE_TOKEN" localhost:8080/api/health
 }
 ```
 
+Each component entry also carries two computed fields for `push` components
+(see [the push provider](status.md#the-push-provider)): `stale` (always present,
+`false` unless the component went silent for longer than its `stale_after`) and
+`last_state` (only when stale: the last state the component pushed). When
+`stale` is true, `state` is the component's `stale_state` and `message` reads
+`stale: no result for <elapsed>`. Neither field is stored.
+
 ## Flags
 
 ### `GET /api/flags`
@@ -447,10 +454,12 @@ clock. A `checked_at` in the body is tolerated but ignored, so a client cannot
 backdate or future-date a result. The response is the stored `core.Check`. If
 the result cannot be stored, the response is `500`; push it again.
 
-A scheduled or manual check records a new result for the component, and that
-result replaces the pushed one as the latest state. This includes a component
-whose provider is unknown, which records `unknown`. Only run checks against a
-pushed component when you want them to take precedence over the push.
+A component whose provider is `push` is never probed: a scheduled run skips
+it, and a manual check (the API, `console status check`, or "Check now")
+records nothing and returns the latest pushed result, evaluated for
+staleness. For any other provider, a scheduled or manual check records a new
+result, and that result replaces a pushed one as the latest state. This
+includes a component whose provider is unknown, which records `unknown`.
 
 ## Integrating from app code
 

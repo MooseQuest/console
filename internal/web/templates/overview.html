@@ -34,8 +34,8 @@
         <tr>
           <td class="mono">{{.Component}}</td>
           <td>
-            <span class="dot {{.State.String}}"></span>
-            <span class="state-label">{{.State.String}}</span>
+            <span class="dot {{.State.String}}{{if .Stale}} stale{{end}}"></span>
+            {{if .Stale}}<span class="state-label stale-label">stale ({{.State.String}})</span>{{else}}<span class="state-label">{{.State.String}}</span>{{end}}
           </td>
         </tr>
         {{else}}

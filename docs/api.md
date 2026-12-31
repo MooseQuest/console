@@ -548,9 +548,10 @@ without check history (a store plugin) `501`. History is pruned: see
 
 ### `POST /api/ingest`
 
-Push a batch of records in one request. Each record has a required `kind`; the
-only kind today is `result`, which carries the same data as
-`POST /api/components/{key}/result` plus the component `key`.
+Push a batch of records in one request. Each record has a required `kind`:
+`result` carries the same data as `POST /api/components/{key}/result` plus the
+component `key`, and `session` reports one coding-agent session (see
+[`session` records](#session-records)).
 
 ```bash
 curl -X POST localhost:8080/api/ingest \
@@ -598,7 +599,8 @@ check, nothing is applied. Records then apply in order.
 - **Strict decoding.** An unknown field (in the envelope or a record), an
   unknown or missing `kind`, trailing data, a missing or out-of-range `state`,
   an empty or oversize `key`, an oversize `message` or bad `values` returns
-  `400` with the failing record's index. Error text never repeats the values
+  `400` with the failing record's index. For a `session` record every field not
+  in the table below is refused the same way. Error text never repeats the values
   you sent.
 
 Response `200`, one entry per record in request order:
@@ -623,6 +625,82 @@ after a failure: records with a `seq` that already applied come back as
 | `404` | A named component does not exist; the key is named and nothing applied |
 | `413` | Body over the size cap |
 | `500` | The store failed part-way. The body lists `applied`, `failed` and `not_attempted` records; resend the batch (records with a `seq` that applied are skipped) |
+| `501` | The batch has a `session` record and the store has no session support (a store plugin, including `console-plugin-postgres`, today); nothing applied |
+
+### `session` records
+
+A `session` record reports one coding-agent session. It is flat, strictly
+decoded and carries no prompt, transcript, path or email.
+
+```bash
+curl -X POST localhost:8080/api/ingest \
+  -H "Authorization: Bearer $CONSOLE_INGEST_TOKEN" \
+  -d '{"records":[
+    {"kind":"session","seq":1767225600001,"observed_at":"2026-12-31T00:00:00Z",
+     "machine":"machine-a","session_id":"00000000-0000-4000-8000-000000000001",
+     "session_kind":"interactive","state":"needs_you","waiting_for":"permission",
+     "permission_mode":"default","model":"model-x","version":"1.2.3",
+     "name":"example","repo":"example-repo","worktree":"wt-1",
+     "started_at":"2026-12-31T00:00:00Z","last_event_at":"2026-12-31T00:00:05Z"}
+  ]}'
+```
+
+| `session` field | Required | Rule |
+|---|---|---|
+| `kind` | yes | `session` (the collector's own session kind is sent as `session_kind`) |
+| `machine` | yes | `^[a-z0-9][a-z0-9_-]{0,62}$`, so no dot |
+| `session_id` | yes | `^[A-Za-z0-9._:-]{1,128}$` |
+| `state` | yes | `working`, `your_turn`, `needs_you`, `failed`, `stopped` or `gone` |
+| `last_event_at` | yes | RFC 3339, from 2000-01-01 to 5 minutes ahead of the server clock |
+| `seq` | no | Non-negative integer; highest applied per `(machine, session_id)`, in memory, as for `result` |
+| `observed_at` | no | Same window as `result`; validated and echoed, not stored |
+| `session_kind` | no | `^[a-z0-9_-]{1,32}$` |
+| `waiting_for` | no | `permission`, `input` or `other`, and only with `state` `needs_you` |
+| `permission_mode`, `model`, `version` | no | `^[A-Za-z0-9._:-]{1,64}$` |
+| `name` | no | At most 80 characters, valid UTF-8, no control characters. Absent clears a stored name |
+| `repo`, `worktree` | no | One name, at most 100 bytes, no `/`, `\` or control characters |
+| `started_at` | no | RFC 3339, same bounds as `last_event_at`; the earliest value seen is kept |
+| `cost_usd_est` | no | Finite number, 0 to 1e9 |
+| `tokens_in`, `tokens_out`, `tokens_cache_read`, `tokens_cache_creation`, `api_errors`, `retries_exhausted`, `tool_failures`, `permission_prompts`, `subagents_running`, `subagents_done`, `workflow_runs`, `compactions` | no | Integers 0 to 1e12. Absent keeps the stored value (0 on first insert) |
+| `cost_source` | no | `^[a-z0-9_-]{1,32}$`. Absent keeps the stored value |
+
+A session is not a component: it needs no component to exist (no `404`), and
+the response `key` is `claude.<machine>.sessions`. That virtual key is also
+what the credential's [allow-list](#ingest-allow-lists) is matched against, so a
+key allowed `claude.machine-a.*` can write `machine-a` sessions and nothing for
+another machine (the key is computed from the record's `machine`, never
+supplied). A write or admin key with no list, like `result` today, can write any
+machine's sessions.
+
+Outcomes are the same strings. `duplicate` covers a repeated or lower `seq` and
+also a record the store ignored because its `last_event_at` is older than the
+stored one (or equal, for a session already `gone`); both are `200` so a
+collector acknowledges them. A stale record is dropped whole, so it never
+changes `started_at` or any other field. `applied` carries `checked_at`, the
+server time of the write. Console restarts clear the `seq` marks; the store's
+`last_event_at` guard still rejects older records. The mark table holds at most
+65,536 sessions and drops the least recently used one when full (and any idle
+over 48 hours); a session whose mark was evicted can have one replayed old
+`seq` applied once, and the store's conditional upsert on `last_event_at` makes
+that a no-op for stale data. A `seq` far ahead of the
+real sequence makes later records of that one session come back `duplicate`
+until Console restarts.
+
+Neither the response, the logs nor the metrics carry a `name`, `repo`,
+`worktree`, `session_id` or any other field value: an error names a field and
+the record's index only, and a store failure is logged with the record index and
+no error text. `console_ingest_records_total{outcome}` counts session records
+like any other, and `console_ingest_session_noop_total{reason="seq"|"stale"}`
+counts the no-ops.
+
+Record size. A maximum-size session record is about 1.5 KiB when the encoder
+leaves `<`, `>` and `&` alone, but an encoder that HTML-escapes them (Go's
+default `json.Marshal` writes each as a six-byte `\u003c`-style sequence) can
+produce 2,877 bytes for one record with those characters filling `name`,
+`repo` and `worktree`. The body cap is aggregate (4 KiB plus 2 KiB per allowed
+record), so a single record is never rejected for size, but a batch of 100 such
+records is about 287,813 bytes and gets `413`. Clients should size batches by
+the encoded bytes they will send, not by record count.
 
 ### Ingest allow-lists
 

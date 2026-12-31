@@ -41,6 +41,9 @@ type Server struct {
 	// ingest.go). New installs the default, auth.Principal.MayIngest;
 	// WithIngestAuthorizer overrides it (tests).
 	ingestAuthz ingestAuthorizer
+	// sessionSeqs is the in-memory duplicate-suppression state for session
+	// records on POST /api/ingest (see ingest_session.go).
+	sessionSeqs *sessionSeqs
 	// patterns records every pattern registered on the mux, so tests can
 	// assert each has an entry in routeScopes.
 	patterns []string
@@ -62,6 +65,7 @@ func New(a *app.App) *Server {
 
 		crossOrigin: newCrossOrigin(a.Config.TrustedOrigins),
 		ingestAuthz: defaultIngestAuthz,
+		sessionSeqs: newSessionSeqs(),
 	}
 	s.Routes()
 	return s

@@ -10,7 +10,6 @@ import (
 	"github.com/moosequest/console/internal/core"
 	"github.com/moosequest/console/internal/obs"
 	"github.com/moosequest/console/internal/store"
-	"github.com/moosequest/console/internal/store/postgres"
 	"github.com/moosequest/console/internal/store/sqlite"
 )
 
@@ -130,7 +129,8 @@ func TestSessionStoreOf(t *testing.T) {
 	if sessionStoreOf(pluginLike{sq}) != nil {
 		t.Error("plugin-style store: want nil")
 	}
-	// The Postgres backend implements SessionStore, but it is only reachable
-	// through console-plugin-postgres, whose host-side client does not.
-	var _ store.SessionStore = (*postgres.Store)(nil)
+	// The Postgres backend implements SessionStore (asserted in its package),
+	// but it is only reachable through console-plugin-postgres, whose
+	// host-side client is the plugin-style store above. This package must not
+	// import the Postgres store, or contrib/otel's go.sum would need pgx.
 }

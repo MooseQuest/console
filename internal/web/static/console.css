@@ -556,3 +556,45 @@ input:focus-visible, select:focus-visible, a:focus-visible, [tabindex="-1"]:focu
   .spark-pt, .spark-now, .spark-down, .spark-degraded { fill: CanvasText; }
   .spark-down, .spark-degraded { stroke: Canvas; }
 }
+
+/* Sessions page (#151).
+   Only layout helpers: every color, dot, badge and group idiom is reused. */
+
+/* Per-section column widths (the Status widths assume 5 columns). */
+.group.sess th:nth-child(1), .group.need th:nth-child(1) { width: 34%; }
+.group.sess th:nth-child(2) { width: 22%; }
+.group.sess th:nth-child(3) { width: 24%; }
+.group.sess th:nth-child(4) { width: 20%; }
+.group.need th:nth-child(2) { width: 24%; }
+.group.need th:nth-child(3) { width: 16%; }
+.group.need th:nth-child(4) { width: 26%; }
+
+/* Long, user-influenced text: one line with an ellipsis. The full text stays in
+   the DOM (screen readers read it all) and in the title for pointer users. */
+.cell-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.group.sess td, .group.need td { overflow-wrap: anywhere; }
+.group.sess td:first-child, .group.need td:first-child { min-width: 0; }
+.group.gone-row td { color: var(--c-ink-2); }
+
+.jump { display: flex; flex-wrap: wrap; gap: var(--c-1) var(--c-4); margin: 0; padding: var(--c-3) var(--c-5);
+  list-style: none; border-bottom: 1px solid var(--c-line); font-size: 0.933rem; }
+.jump a { text-decoration: underline; }
+.jump a:focus-visible, .group-head a:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 2px; }
+.group-head h3 a { text-decoration: none; }
+.cap-note { margin: 0; padding: var(--c-2) var(--c-5); font-size: 0.867rem; color: var(--c-muted); border-top: 1px solid var(--c-line); }
+.sessions-stack { display: flex; flex-direction: column; gap: var(--c-5); }
+.sessions-stack > .refresh-note { border: 0; background: transparent; padding-left: 0; }
+
+@media (max-width: 760px) {
+  #session-groups { overflow-x: auto; position: relative; }
+  #session-groups .group { min-width: 600px; }
+  #session-groups .group table { table-layout: auto; }
+  #session-groups .group th { white-space: nowrap; }
+  .refresh-note, .jump, .cap-note { min-width: 600px; }
+}
+
+/* The two panels live inside the swapped container, so the stack gap is set here. */
+#session-groups > .panel + .panel { margin-top: var(--c-5); }
+#session-groups > .refresh-note { margin-bottom: var(--c-2); }
+/* A refresh-error banner already explains the failure; hide the dead-man alert. */
+#refresh-alert:not(:empty) ~ #session-groups .refresh-lost { display: none; }

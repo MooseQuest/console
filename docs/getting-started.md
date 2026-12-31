@@ -60,7 +60,7 @@ them. Sensible defaults mean you usually need none of these to start.
 | `CONSOLE_CHECK_MAX_ROWS_PER_COMPONENT` | `0` | Also keep only the newest N checks per component; `0` = no cap |
 | `CONSOLE_INGEST_MAX_BATCH` | `100` | Most records per `POST /api/ingest`; clamped to 1..1000; non-numeric stops startup |
 | `CONSOLE_STALE_SWEEP_INTERVAL` | `30s` | How often `serve` checks push components for staleness and notifies; `0` turns it off (run it on one replica only); otherwise `1s` to `24h`, anything else stops startup. See [status](status.md#stale-notifications) |
-| `CONSOLE_STATUS_REFRESH` | `30s` | How often the Status page refreshes itself; `0` or `off` turns it off; otherwise `5s` to `1h`, anything else stops startup. See [status](status.md#auto-refresh) |
+| `CONSOLE_STATUS_REFRESH` | `30s` | How often the Status and Sessions pages refresh themselves; `0` or `off` turns it off; otherwise `5s` to `1h`, anything else stops startup. See [status](status.md#auto-refresh) |
 | `CONSOLE_STATUS_SPARKLINE_POINTS` | `60` | Checks plotted in each Status page sparkline; `0` or `off` turns sparklines off; otherwise `10` to `240`, anything else stops startup. Needs check history (built-in SQLite store). See [status](status.md#trend-sparklines) |
 | `CONSOLE_ATTENTION_NOTIFY` | `false` | When `true`, the derived `claude.<machine>.attention` components notify on a transition and are swept for staleness; off by default. See [status](status.md#attention-rollup-per-machine) |
 | `CONSOLE_LLM_PLUGIN` | — | Path to an LLM plugin binary for AI-Assisted onboarding; unset = AI mode off |

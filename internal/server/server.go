@@ -49,6 +49,8 @@ type Server struct {
 	patterns []string
 	// frag is the shared Status fragment cache (see status_fragment.go).
 	frag fragmentCache
+	// sessFrag is the Sessions page fragment cache (see sessions_ui.go).
+	sessFrag fragmentCache
 	// spark memoizes Status sparklines per component (see sparkline.go).
 	spark sparkMemo
 	// sparkBudget overrides the history read budget when set (tests only).
@@ -133,6 +135,8 @@ func (s *Server) Routes() {
 	s.handleFunc("GET /status", s.handleStatusPage)
 	s.handleFunc("GET /status/fragment", s.handleStatusFragment)
 	s.handleFunc("POST /status/{key}/check", s.handleCheckComponentUI)
+	s.handleFunc("GET /sessions", s.handleSessionsPage)
+	s.handleFunc("GET /sessions/fragment", s.handleSessionsFragment)
 
 	// Static assets (CSS, vendored JS).
 	static := http.FileServerFS(web.Static)

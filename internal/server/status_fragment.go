@@ -43,7 +43,13 @@ type fragmentCache struct {
 // components or checks calls it after the write, so a poll that follows Check
 // now (or an ingest) cannot put the old result back. Writers outside this
 // process wait for the TTL.
-func (s *Server) invalidateStatus() { s.frag.gen.Add(1) }
+//
+// It also drops the cached Sessions fragment: that page reads the attention
+// components too, and an ingest write (which calls this) changes its rows.
+func (s *Server) invalidateStatus() {
+	s.frag.gen.Add(1)
+	s.sessFrag.gen.Add(1)
+}
 
 // lostLadder is the set of "Updates have stopped" delay classes (seconds); the
 // CSS defines one rule per entry.
@@ -86,11 +92,24 @@ func (s *Server) renderFragment(v statusData) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// fragment returns the cached fragment body and ETag, building it first when
-// the entry is missing, expired or invalidated. The build holds the cache
+// fragment returns the cached Status fragment body and ETag, building it first
+// when the entry is missing, expired or invalidated. The build holds the cache
 // mutex, so simultaneous first requests make one store read.
 func (s *Server) fragment(ctx context.Context) (body []byte, etag string, err error) {
-	c := &s.frag
+	return s.cachedFragment(ctx, &s.frag, func(ctx context.Context) ([]byte, error) {
+		v, err := s.buildStatusView(ctx)
+		if err != nil {
+			return nil, err
+		}
+		v.OOB = true
+		return s.renderFragment(v)
+	})
+}
+
+// cachedFragment is the 5 s shared cache behind both dashboard fragments. build
+// renders the body. The cache is shared by every viewer, so it is safe only
+// because the routes that call it sit behind the auth middleware.
+func (s *Server) cachedFragment(ctx context.Context, c *fragmentCache, build func(context.Context) ([]byte, error)) (body []byte, etag string, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := s.app.Status.Now()
@@ -102,13 +121,7 @@ func (s *Server) fragment(ctx context.Context) (body []byte, etag string, err er
 	// Read the generation before the store: a write that lands mid-build bumps
 	// it and the entry below is then never served again.
 	gen := c.gen.Load()
-	v, err := s.buildStatusView(ctx)
-	if err != nil {
-		c.valid = false
-		return nil, "", err
-	}
-	v.OOB = true
-	b, err := s.renderFragment(v)
+	b, err := build(ctx)
 	if err != nil {
 		c.valid = false
 		return nil, "", err
@@ -131,9 +144,15 @@ func (s *Server) handleStatusFragment(w http.ResponseWriter, r *http.Request) {
 			"The status store could not be read.", true, err.Error())
 		return
 	}
+	writeFragment(w, r, body, etag, "private, no-cache")
+}
+
+// writeFragment answers a fragment request: 304 for a matching If-None-Match,
+// else the body with its ETag.
+func writeFragment(w http.ResponseWriter, r *http.Request, body []byte, etag, cacheControl string) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "private, no-cache")
+	h.Set("Cache-Control", cacheControl)
 	h.Set("ETag", etag)
 	if etagMatches(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
@@ -162,12 +181,20 @@ type refreshErrorData struct {
 	// Retrying adds the "showing the last update, retrying" tail, which only
 	// applies to the poll.
 	Retrying bool
+	// Reload is the "Reload page" link: the page that owns the fragment.
+	Reload string
 }
 
 // htmxError answers a failed dashboard request. An htmx request gets the
 // refresh-error banner (htmx lifts it into #refresh-alert, see responseHandling
 // in base.html); any other caller gets the plain-text error it always got.
 func (s *Server) htmxError(w http.ResponseWriter, r *http.Request, code int, heading, message string, retrying bool, plain string) {
+	s.htmxErrorAt(w, r, "/status", code, heading, message, retrying, plain)
+}
+
+// htmxErrorAt is htmxError for a page other than Status: reload is the page's
+// own path, a fixed route and never user text.
+func (s *Server) htmxErrorAt(w http.ResponseWriter, r *http.Request, reload string, code int, heading, message string, retrying bool, plain string) {
 	if r.Header.Get("HX-Request") == "" {
 		http.Error(w, plain, code)
 		return
@@ -178,7 +205,7 @@ func (s *Server) htmxError(w http.ResponseWriter, r *http.Request, code int, hea
 		return
 	}
 	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, "refresh-error", refreshErrorData{Heading: heading, Code: code, Message: message, Retrying: retrying}); err != nil {
+	if err := t.ExecuteTemplate(&buf, "refresh-error", refreshErrorData{Heading: heading, Code: code, Message: message, Retrying: retrying, Reload: reload}); err != nil {
 		http.Error(w, plain, code)
 		return
 	}

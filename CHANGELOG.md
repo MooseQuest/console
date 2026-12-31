@@ -53,6 +53,22 @@ never reference it, so rolling back needs no data change (`DROP TABLE
 agent_sessions` is optional).
 
 ### Added
+- Sessions page. `GET /sessions` (`read` scope) lists coding-agent sessions
+  in the Status mold: a `Needs you` table first (every `needs_you` session of
+  every machine, longest wait first, last-known rows of a silent collector
+  after the live ones, at most 50 rows), then one section per machine with the
+  attention state and message of its `claude.<machine>.attention` component
+  and a table of its sessions (most urgent first, at most 25 rows, with a note
+  that says how many exist). A machine whose collector is silent shows `stale`
+  and its rows are marked `stale (<state>)`, never as live. It refreshes every
+  `CONSOLE_STATUS_REFRESH` from `GET /sessions/fragment` (`read` scope, its own
+  5 second shared cache, dropped after every write made through the process,
+  `Cache-Control: no-store`). The page takes no query parameters and shows no
+  cost or tokens (they stay on the API and the MCP tools). A store without
+  session support (a store plugin, Postgres today) gets an explanatory page
+  (`200`, no polling), and a store read failure is a `500` with fixed text.
+  Session text is escaped, and it never reaches a log, a metric, the page
+  title, an id or a URL. See [sessions](docs/sessions.md#sessions-page).
 - Per-machine attention rollup. Console keeps one derived push component per
   machine, `claude.<machine>.attention`, `degraded` while a session is
   `needs_you` or `failed` within the last 15 minutes (message such as `2 need

@@ -1,0 +1,52 @@
+{{define "sessions"}}{{template "base" .}}{{end}}
+
+{{define "content"}}
+<div class="sessions-stack">
+  {{/* Live region for refresh failures. It sits outside #session-groups so a
+       swap never destroys it, and it is empty on load (a live region must
+       exist before it is filled). Do not add whitespace inside: :empty hides it. */}}
+  <div id="refresh-alert" class="refresh-alert" role="status" aria-atomic="true"></div>
+  <noscript><p class="refresh-note">JavaScript is off, so this page does not refresh itself. <a href="/sessions">Reload</a></p></noscript>
+  <div id="session-groups"{{if .RefreshSeconds}} hx-get="/sessions/fragment" hx-trigger="every {{.RefreshSeconds}}s, focus from:window" hx-swap="innerHTML" hx-sync="this:drop"{{end}}>
+    {{template "sessions-fragment" .}}
+  </div>
+</div>
+<script src="/static/status-live.js" defer></script>
+{{end}}
+
+{{/* sessions-fragment is the inner HTML of #session-groups. The full page and
+     GET /sessions/fragment both render it, so they cannot drift. Data is a
+     sessionsData (see sessions_ui.go). The out-of-band clear of #refresh-alert
+     is only for the fragment response (OOB): on the full page it would
+     duplicate the id. Every value that came from a session is escaped text;
+     ids and anchors use the domID-encoded fields only. */}}
+{{define "sessions-fragment"}}{{if .OOB}}<div id="refresh-alert" hx-swap-oob="innerHTML"></div>{{end}}
+{{if eq .Mode "unsupported"}}<section class="panel" aria-labelledby="unsup-h"><h2 id="unsup-h">Sessions are not available</h2><div class="panel-empty"><p>This storage backend does not keep agent sessions.</p>
+<p class="muted">Sessions need the built-in SQLite store. The Status page and the other pages are unaffected. See the Sessions docs for supported stores.</p></div></section>
+{{else if eq .Mode "error"}}<section class="panel" aria-labelledby="err-h"><h2 id="err-h">Sessions</h2><div class="alert" role="alert"><strong>Sessions could not be read (HTTP 500).</strong> <span>Console could not read the session store. Nothing was changed. Try again in a moment.</span> <a href="/sessions">Reload page</a></div></section>
+{{else}}{{if .LostClass}}<div class="alert refresh-lost {{.LostClass}}" role="alert"><strong>Updates have stopped.</strong> <span>The last successful update was <time datetime="{{.UpdatedISO}}">{{.Updated}}</time>. The page will keep retrying.</span> <a href="/sessions">Reload page</a></div>{{end}}
+<p class="refresh-note">Updated <time datetime="{{.UpdatedISO}}">{{.Updated}}</time></p>
+{{if eq .Mode "empty"}}<section class="panel" aria-labelledby="need-h"><h2 id="need-h">Needs you</h2><div class="panel-empty"><p>No sessions yet.</p>
+<p class="muted">Console has not received a session report. Point a collector at <span class="mono">POST /api/ingest</span> with session records, or see the Sessions docs.</p></div></section>
+{{else}}<section class="panel" aria-labelledby="need-h"><h2 id="need-h">{{.NeedHeading}}</h2>
+{{if .NeedRows}}{{template "need-table" .}}{{else}}<div class="panel-empty"><p>Nothing needs you right now.</p>
+<p class="muted">Checked {{.MachineCount}} {{.MachinePlural}}. Sessions waiting on a permission or an input appear here, longest wait first.</p></div>{{end}}</section>
+<section class="panel" aria-labelledby="machines-h"><h2 id="machines-h">{{.MachinesHeading}}</h2>
+<nav aria-label="Machines"><ul class="jump">{{range .Machines}}<li><a href="#machine-{{.ID}}" id="jump-{{.ID}}">{{.Jump}}</a></li>{{end}}</ul></nav>
+{{range .Machines}}{{template "session-group" .}}{{end}}
+{{if .Truncated}}<p class="cap-note">More sessions exist than the page reads ({{.ReadLimit}} newest). Older sessions are not shown.</p>{{end}}</section>
+{{end}}{{end}}{{end}}
+
+{{/* need-table is the Needs you table (a sessionsData). Live machines first,
+     oldest wait first, then last-known rows of silent collectors. */}}
+{{define "need-table"}}<section class="group need" aria-label="Sessions that need you"><table aria-label="Sessions that need you"><thead><tr><th>Session</th><th>Machine</th><th>Waiting for</th><th class="num">Waiting</th></tr></thead><tbody>
+{{range .NeedRows}}<tr id="need-{{.ID}}"><td>{{if .Name}}<div class="cell-trunc" title="{{.Name}}">{{.Name}}</div>{{else}}<div class="cell-trunc"><span class="muted">(no name)</span></div>{{end}}<div class="muted mono cell-trunc" title="{{.RepoWt}}">{{if .RepoWt}}{{.RepoWt}}{{else}}—{{end}}</div></td><td><a href="#machine-{{.MachineID}}" id="needlink-{{.ID}}" class="mono">{{.Machine}}</a>{{if .Stale}}{{if .AgeShort}}<div><span class="age-badge"><span aria-hidden="true">stale · {{.AgeShort}} ago</span><span class="sr-only">collector silent, last report {{.AgeSpoken}} ago</span></span></div>{{end}}{{end}}</td><td>{{.WaitingFor}}</td><td class="num">{{.Waiting}}{{if .Stale}}<div class="muted">at last report</div>{{end}}</td></tr>
+{{end}}</tbody></table>{{if .NeedCapped}}<p class="cap-note">Showing the {{.NeedCap}} longest waits of {{.NeedTotal}}. All sessions are listed under their machine below.</p>{{end}}</section>{{end}}
+
+{{/* session-group is one machine section (a machineView): header band with the
+     attention state, then the session table. */}}
+{{define "session-group"}}<section class="group sess" id="machine-{{.ID}}" aria-labelledby="machine-{{.ID}}-h"><div class="group-head"><h3 id="machine-{{.ID}}-h" class="mono">{{.Name}}</h3><span class="group-summary">{{if .Stale}}<span class="dot stale {{.State}}"></span><span class="state-label stale-label">stale ({{.State}})</span>{{if .LastReported}} · last reported: {{.LastState}}, {{.Message}}{{end}}{{else}}<span class="dot {{.State}}"></span><span class="state-label">{{.State}}</span> · {{.Message}}{{end}}</span><span class="group-count">{{.Counts}}</span>{{if .Stale}}{{if .AgeShort}}<div><span class="age-badge" title="{{if .AgeSince}}Added{{else}}Last result{{end}} {{.AgeRefISO}}"><span aria-hidden="true">stale · <time datetime="{{.AgeISO}}">{{.AgeShort}}</time> {{if .AgeSince}}since added{{else}}ago{{end}}</span><span class="sr-only">{{if .AgeSince}}collector silent, none since added, {{.AgeSpoken}} ago{{else}}collector silent, last report {{.AgeSpoken}} ago{{end}}</span></span></div>{{end}}{{end}}</div>
+{{if .GoneAll}}<p class="cap-note">No live sessions. Every session on this machine has ended.</p>{{end}}
+<table aria-labelledby="machine-{{.ID}}-h"><thead><tr><th>Session</th><th>State</th><th>Last event</th><th>Model</th></tr></thead><tbody>
+{{range .Rows}}<tr id="session-{{.ID}}"><td>{{if .Name}}<div class="cell-trunc" title="{{.Name}}">{{.Name}}</div>{{else}}<div class="cell-trunc"><span class="muted">(no name)</span></div>{{end}}<div class="muted mono cell-trunc" title="{{.RepoWt}}">{{if .RepoWt}}{{.RepoWt}}{{else}}—{{end}}</div></td><td>{{if .Stale}}<span class="dot stale {{.Dot}}"></span><span class="state-label stale-label">stale ({{.LabelLower}})</span>{{if .WaitingFor}}<div class="muted">{{.WaitingFor}}</div>{{end}}<div class="muted">last reported: {{.LabelLower}}</div>{{else}}<span class="dot {{.Dot}}"></span><span class="state-label">{{.Label}}</span>{{if .WaitingFor}}<div class="muted">{{.WaitingFor}}</div>{{end}}{{end}}</td><td><time datetime="{{.LastISO}}" title="{{.LastISO}}">{{.LastText}}</time></td><td class="mono cell-trunc">{{if .Model}}{{.Model}}{{else}}—{{end}}</td></tr>
+{{end}}</tbody></table>{{if .Capped}}<p class="cap-note">Showing the {{.Cap}} most urgent of {{.Total}} sessions on this machine, then newest first.</p>{{end}}</section>{{end}}

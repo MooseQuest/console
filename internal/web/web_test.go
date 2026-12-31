@@ -3,6 +3,7 @@ package web
 import (
 	"crypto/sha512"
 	"encoding/base64"
+	"html/template"
 	"io/fs"
 	"regexp"
 	"strings"
@@ -57,5 +58,61 @@ func TestScriptsAreEmbedded(t *testing.T) {
 	}
 	if !htmx {
 		t.Error("no template loads htmx")
+	}
+}
+
+// TestSessionsTemplate checks that sessions.html parses with the layout, defines
+// the templates the server renders, loads no inline script and carries no
+// style attribute or hx-on (the strict CSP).
+func TestSessionsTemplate(t *testing.T) {
+	tpl, err := template.ParseFS(Templates, "templates/base.html", "templates/sessions.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"sessions", "sessions-fragment", "session-group", "need-table"} {
+		if tpl.Lookup(name) == nil {
+			t.Errorf("template %q is not defined", name)
+		}
+	}
+	raw, err := fs.ReadFile(Templates, "templates/sessions.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	if regexp.MustCompile(`\sstyle=|hx-on|javascript:`).MatchString(src) {
+		t.Error("sessions.html has a style attribute, hx-on or a javascript: URL")
+	}
+	for _, m := range regexp.MustCompile(`(?s)<script\b[^>]*>(.*?)</script>`).FindAllStringSubmatch(src, -1) {
+		if strings.TrimSpace(m[1]) != "" {
+			t.Errorf("inline script: %q", m[0])
+		}
+	}
+	base, err := fs.ReadFile(Templates, "templates/base.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(base), `<a href="/sessions"`) || !strings.Contains(string(base), `aria-current="page"`) {
+		t.Error("base.html has no Sessions nav link with aria-current")
+	}
+}
+
+// TestSessionsCSS checks the Sessions rules are in console.css.
+func TestSessionsCSS(t *testing.T) {
+	b, err := fs.ReadFile(Static, "static/console.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(b)
+	for _, want := range []string{
+		".cell-trunc {", ".group.sess th:nth-child(1)", ".group.need th:nth-child(4)", ".jump {", ".cap-note {",
+		".sessions-stack {", "#session-groups { overflow-x: auto;", "#session-groups .group { min-width: 600px; }",
+		"#refresh-alert:not(:empty) ~ #session-groups .refresh-lost",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("console.css lacks %q", want)
+		}
+	}
+	if strings.Contains(css, "mockup") {
+		t.Error("console.css mentions a mockup")
 	}
 }

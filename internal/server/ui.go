@@ -201,18 +201,23 @@ type statusData struct {
 }
 
 // DOMID is the component key as a string that is safe inside an HTML id and a
-// CSS id selector. htmx looks preserved elements up with "#"+id, so a "." in
-// the id reads as a class and ":" as a pseudo-class, and the lookup fails
-// (issue #175). ASCII letters and digits and "-" pass through; every other byte
-// becomes "_" plus two upper-case hex digits (so "_" itself is "_5F"). The
-// mapping is injective, so two keys never share an id, and it is stable, so an
-// id survives polls and the focus restore in status-live.js finds it again.
-// Keys made of letters, digits and "-" keep their old ids.
-func (c componentView) DOMID() string {
+// CSS id selector (see domID).
+func (c componentView) DOMID() string { return domID(c.Key) }
+
+// domID encodes s so it is safe inside an HTML id and a CSS id selector. htmx
+// looks preserved elements up with "#"+id, so a "." in the id reads as a class
+// and ":" as a pseudo-class, and the lookup fails (issue #175). ASCII letters
+// and digits and "-" pass through; every other byte becomes "_" plus two
+// upper-case hex digits (so "_" itself is "_5F"). The mapping is injective, so
+// two inputs never share an id, and it is stable, so an id survives polls and
+// the focus restore in status-live.js finds it again. Keys made of letters,
+// digits and "-" keep their old ids. It is the one encoder for every id built
+// from user-supplied text, on the Status and Sessions pages.
+func domID(s string) string {
 	const hex = "0123456789ABCDEF"
 	var b strings.Builder
-	for i := 0; i < len(c.Key); i++ {
-		ch := c.Key[i]
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
 		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' {
 			b.WriteByte(ch)
 			continue

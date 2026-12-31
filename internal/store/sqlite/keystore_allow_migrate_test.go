@@ -176,26 +176,48 @@ func TestAddedColumnsAreAppendedInOrder(t *testing.T) {
 	}
 }
 
-// TestMalformedStoredAllowFailsClosed: a corrupt stored list reads as empty,
-// which denies an ingest key and leaves other scopes as before.
+// TestMalformedStoredAllowFailsClosed: a corrupt stored list matches nothing,
+// whatever the key's scope, and an empty column reads as an empty list.
 func TestMalformedStoredAllowFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	k := auth.Key{ID: "k1", Name: "c", Digest: sha256.Sum256([]byte("t")), Scope: auth.Ingest, CreatedAt: kt0, IngestAllow: []string{"a.b"}}
-	if err := s.CreateKey(ctx, k); err != nil {
-		t.Fatal(err)
+	keys := []auth.Key{
+		{ID: "k1", Name: "c", Digest: sha256.Sum256([]byte("t1")), Scope: auth.Ingest, CreatedAt: kt0, IngestAllow: []string{"a.b"}},
+		{ID: "k2", Name: "w", Digest: sha256.Sum256([]byte("t2")), Scope: auth.Write, CreatedAt: kt0, IngestAllow: []string{"a.b"}},
+		{ID: "k3", Name: "a", Digest: sha256.Sum256([]byte("t3")), Scope: auth.Admin, CreatedAt: kt0, IngestAllow: []string{"a.b"}},
 	}
-	for _, bad := range []string{`not json`, `null`, `{"a":1}`, ``} {
-		if _, err := s.db.ExecContext(ctx, `UPDATE api_keys SET ingest_allow = ? WHERE id = 'k1'`, bad); err != nil {
+	for _, k := range keys {
+		if err := s.CreateKey(ctx, k); err != nil {
 			t.Fatal(err)
 		}
-		got, err := s.LookupKey(ctx, k.Digest)
-		if err != nil || got.IngestAllow == nil || len(got.IngestAllow) != 0 {
-			t.Fatalf("stored %q read as %#v, %v; want empty list", bad, got.IngestAllow, err)
+	}
+	for _, k := range keys {
+		for _, bad := range []string{`not json`, `null`, `{"a":1}`, `"a.b"`, `[5]`, `["a.b",5]`} {
+			if _, err := s.db.ExecContext(ctx, `UPDATE api_keys SET ingest_allow = ? WHERE id = ?`, bad, k.ID); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.LookupKey(ctx, k.Digest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.IngestAllow, []string{unreadableAllow}) {
+				t.Fatalf("%s: stored %q read as %#v; want the unreadable marker", k.Scope, bad, got.IngestAllow)
+			}
+			p := auth.Principal{Scope: got.Scope, KeyID: got.ID, IngestAllow: got.IngestAllow}
+			for _, rk := range []string{"a.b", "x.y", unreadableAllow} {
+				if p.MayIngest(rk) == nil {
+					t.Errorf("%s: stored %q: ingest of %q allowed", k.Scope, bad, rk)
+				}
+			}
 		}
-		p := auth.Principal{Scope: got.Scope, KeyID: got.ID, IngestAllow: got.IngestAllow}
-		if p.MayIngest("a.b") == nil {
-			t.Errorf("stored %q: ingest key allowed", bad)
+		for _, empty := range []string{``, `  `, `[]`} {
+			if _, err := s.db.ExecContext(ctx, `UPDATE api_keys SET ingest_allow = ? WHERE id = ?`, empty, k.ID); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.LookupKey(ctx, k.Digest)
+			if err != nil || got.IngestAllow == nil || len(got.IngestAllow) != 0 {
+				t.Fatalf("%s: stored %q read as %#v, %v; want empty list", k.Scope, empty, got.IngestAllow, err)
+			}
 		}
 	}
 }

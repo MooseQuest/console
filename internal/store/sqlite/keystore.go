@@ -91,12 +91,24 @@ func scanKey(r rowScanner) (auth.Key, error) {
 	return k, nil
 }
 
-// decodeAllow reads a stored allow-list. Malformed JSON reads as an empty
-// list, which fails closed for an ingest key (deny-all).
+// unreadableAllow stands in for a stored allow-list that cannot be decoded.
+// It is not a valid pattern (it contains whitespace), so it matches no key:
+// the key is denied on ingest whatever its scope, and the key listing shows
+// an admin that the list needs to be set again.
+const unreadableAllow = "(unreadable stored list)"
+
+// decodeAllow reads a stored allow-list. An empty column or `[]` is an empty
+// list. Anything else that is not a JSON array of strings (a hand edit or a
+// corrupt row) fails closed: it reads as a list that matches nothing, so an
+// ingest key stays denied and a write or admin key does not silently become
+// unrestricted on ingest.
 func decodeAllow(s string) []string {
-	out := []string{}
-	if err := json.Unmarshal([]byte(s), &out); err != nil || out == nil {
+	if strings.TrimSpace(s) == "" {
 		return []string{}
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(s), &out); err != nil || out == nil {
+		return []string{unreadableAllow}
 	}
 	return out
 }

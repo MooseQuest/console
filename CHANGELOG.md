@@ -32,7 +32,12 @@ include breaking changes to the API and plugin protocol.
 
 Existing SQLite databases also gain `api_keys.ingest_allow` and
 `audit_events.detail` on first start (additive; Postgres has no key store and
-is unchanged), and an older binary simply ignores them.
+is unchanged), and an older binary simply ignores them. A stored list that
+cannot be read (a hand edit or a corrupt row) matches nothing, whatever the
+key's scope, and shows in the key listing as `(unreadable stored list)`; set
+it again with `console auth key allow`. A binary from before the `ingest`
+scope (v0.9.0 and earlier) cannot list keys once an `ingest` key exists,
+because it does not know that scope.
 
 Existing SQLite and Postgres databases gain three columns on `checks` (`vals`,
 `unit`, `observed_at`) on first start. No manual step is needed, and an older

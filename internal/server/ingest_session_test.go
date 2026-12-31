@@ -914,9 +914,11 @@ func TestSessionSeqsBoundedUnderChurn(t *testing.T) {
 	if len(q.m) != sessionSeqMax || q.lru.Len() != sessionSeqMax {
 		t.Errorf("size = %d/%d, want %d", len(q.m), q.lru.Len(), sessionSeqMax)
 	}
-	// The old per-insert scan cost about 1 ms at 100k entries; allow 50 us.
-	if per := el / time.Duration(n); per > 50*time.Microsecond {
-		t.Errorf("%v per insert, want well under 50us", per)
+	// The old per-insert scan cost about 1 ms at 100k entries. Measured cost is
+	// under 1 us plain and under 20 us with -race on a loaded machine; 250 us
+	// leaves room for slow CI runners and still catches the old scan.
+	if per := el / time.Duration(n); per > 250*time.Microsecond {
+		t.Errorf("%v per insert, want well under 250us", per)
 	}
 	// LRU: the newest entries survive, the oldest were evicted.
 	if ok, _ := q.reserve("m", fmt.Sprintf("s-%d", n-1), 1, now); ok {

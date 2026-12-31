@@ -107,6 +107,13 @@ Dependabot is enabled for two ecosystems:
 - **`gomod`** — opens PRs for direct and indirect Go module upgrades.
 - **`github-actions`** — opens PRs to update action references (see below).
 
+A root Go update also changes what `contrib/otel` needs, because that module
+builds against the root one. Dependabot does not update both, so the
+`contrib/otel` CI job fails on most root Go PRs. Check out the PR branch, run
+`make tidy`, and push the `contrib/otel/go.mod` and `go.sum` changes to it.
+
+Dependabot alerts are also enabled for the repository.
+
 Review and merge Dependabot PRs promptly. A dependency PR that sits open for
 weeks is a signal that the upgrade is blocked by something — find out what.
 Security-tagged Dependabot PRs (those labeled `security`) should be reviewed
@@ -151,17 +158,19 @@ reproducibility and removing local path disclosure.
 
 ### Signed tags
 
-Release tags are signed with the maintainer's GPG key. Verify before building
-from a tag:
+Release tags are signed with the maintainer's SSH key, which is listed at
+<https://github.com/MooseQuest.keys>. v0.6.2, v0.7.0, v0.8.0 and v0.8.1 are not
+signed. Verify a tag before building from it:
 
 ```bash
-git tag -v v0.5.0
+curl -sS https://github.com/MooseQuest.keys | sed 's/^/* /' > console_signers
+git -c gpg.ssh.allowedSignersFile="$PWD/console_signers" tag -v v0.9.0
 ```
 
 ### Release artifact checksums
 
-The release workflow produces a `SHA256SUMS.txt` file alongside each release
-archive. Operators should verify the checksum of any binary they download:
+`scripts/dist.sh` builds the release archives and writes a `SHA256SUMS.txt` file
+that is attached to each release. Operators should verify the checksum of any binary they download:
 
 ```bash
 sha256sum -c SHA256SUMS.txt
@@ -234,7 +243,9 @@ Dependabot does not track this file. To update it:
 
 - [ ] `govulncheck ./...` — no "Vulnerability in YOUR code" findings open.
 - [ ] All Dependabot security PRs are merged or have a documented exception.
-- [ ] Release tag is signed. `SHA256SUMS.txt` file is generated and attached.
+- [ ] Install commands in `README.md` and `docs/getting-started.md` name the new
+  version.
+- [ ] Release tag is signed (`git tag -s`). `SHA256SUMS.txt` file is generated and attached.
 - [ ] Plugin binaries in the release archive have checksums in `SHA256SUMS.txt`.
 - [ ] Check `go list -m all` for any modules added since the last release that
   have not gone through the dependency-policy review.

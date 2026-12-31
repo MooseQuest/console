@@ -200,7 +200,7 @@ func TestIngestBadRequests(t *testing.T) {
 		{"record not an object", `{"records":[5]}`, "records[0]: record must be a JSON object"},
 		{"kind missing", `{"records":[{"key":"job.nightly","state":0}]}`, "records[0]: kind is required"},
 		{"kind empty", `{"records":[{"kind":"","key":"job.nightly","state":0}]}`, "records[0]: kind is required"},
-		{"unknown kind", batch(rec("job.nightly", 0, ""), `{"kind":"zzz","key":"a"}`), "records[1]: unknown kind"},
+		{"unknown kind", batch(rec("job.nightly", 0, ""), `{"kind":"zzz","key":"a"}`), "records[1]: unknown kind (supported: result, session)"},
 		{"unknown record field", batch(rec("job.nightly", 0, `"bogus":1`)), "records[0]: unknown field"},
 		{"checked_at rejected", batch(rec("job.nightly", 0, `"checked_at":"2030-01-01T00:00:00Z"`)), "records[0]: unknown field"},
 		{"state string", `{"records":[{"kind":"result","key":"job.nightly","state":"up"}]}`, `records[0]: field "state" has the wrong type`},
@@ -596,8 +596,8 @@ func TestIngestAuthDisabled(t *testing.T) {
 	}
 }
 
-func TestIngestRegistryOnlyResult(t *testing.T) {
-	if len(ingestKinds) != 1 || ingestKinds["result"].decode == nil {
+func TestIngestRegistryKinds(t *testing.T) {
+	if len(ingestKinds) != 2 || ingestKinds["result"].decode == nil || ingestKinds["session"].decode == nil {
 		t.Errorf("registry = %v", ingestKinds)
 	}
 }

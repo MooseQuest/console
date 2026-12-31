@@ -53,6 +53,16 @@ never reference it, so rolling back needs no data change (`DROP TABLE
 agent_sessions` is optional).
 
 ### Added
+- Session records on `POST /api/ingest`. A new record `kind` of `session` reports
+  a coding-agent session (flat, strictly decoded, no prompt, path or email) and
+  is written with `UpsertSession`. A session is not a component: it needs no
+  component to exist, and an ingest allow-list matches it against the virtual
+  key `claude.<machine>.sessions`. `duplicate` also covers a record the store
+  ignored as older, and a batch with a session record answers `501` when the
+  store has no session support (a store plugin today, so Postgres via the
+  plugin). New metric `console_ingest_session_noop_total{reason}`; no session
+  value is ever logged, echoed or used as a label. The unknown-kind error now
+  reads `supported: result, session`. See [the ingest docs](docs/api.md#session-records).
 - Agent sessions store (groundwork; nothing writes to it yet). A new
   `agent_sessions` table keyed by `(machine, session_id)` holds coding-agent
   session state, usage counters and an optional `cost_source`, behind a new

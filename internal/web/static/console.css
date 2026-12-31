@@ -226,6 +226,17 @@ td code, .mono { font-family: var(--c-mono); font-size: 13px; }
 .dot.down        { background: var(--c-danger); }
 .dot.unknown     { background: var(--c-faint); }
 
+/* stale: a hollow ring in the effective state's color. The "stale (state)"
+   text label carries the meaning; the ring is only a secondary cue. */
+.dot.stale {
+  background: transparent;
+  box-sizing: border-box;
+  border: 2px solid var(--c-muted);
+}
+.dot.stale.degraded { border-color: var(--c-discover); }
+.dot.stale.down     { border-color: var(--c-danger); }
+.dot.stale.unknown  { border-color: var(--c-muted); }
+
 .state-label { text-transform: capitalize; }
 
 /* aggregate health badge */

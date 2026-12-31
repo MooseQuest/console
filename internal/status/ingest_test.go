@@ -14,7 +14,7 @@ func TestIngestRecordsCheckWithServerTime(t *testing.T) {
 	st := newFakeStore()
 	e := New(st, st)
 	ctx := context.Background()
-	if err := e.CreateComponent(ctx, core.Component{Key: "job.nightly", Provider: "push"}); err != nil {
+	if err := e.CreateComponent(ctx, core.Component{Key: "job.nightly", Provider: "push", Config: map[string]string{"stale_after": "1h"}}); err != nil {
 		t.Fatal(err)
 	}
 

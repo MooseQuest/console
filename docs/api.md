@@ -260,6 +260,13 @@ curl -H "Authorization: Bearer $CONSOLE_TOKEN" localhost:8080/api/health
 }
 ```
 
+Each component entry also carries two computed fields for `push` components
+(see [the push provider](status.md#the-push-provider)): `stale` (always present,
+`false` unless the component went silent for longer than its `stale_after`) and
+`last_state` (only when stale: the last state the component pushed). When
+`stale` is true, `state` is the component's `stale_state` and `message` reads
+`stale: no result for <elapsed>`. Neither field is stored.
+
 ## Flags
 
 ### `GET /api/flags`

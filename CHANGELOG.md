@@ -6,6 +6,20 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
+### Added
+- Push components report staleness. Set `config.stale_after` (required, a Go
+  duration) and optionally `config.stale_state` (`degraded` or `down`, default
+  `down`). When no result arrives for longer than `stale_after`, `GET
+  /api/health`, the MCP health tools and the dashboard show the component as
+  stale, with the new `stale` and `last_state` fields. The Status and Overview
+  pages show `stale (down)` or `stale (degraded)` as text.
+
+### Changed
+- Creating or updating a `push` component without a valid `stale_after` now
+  returns `400`. Existing push components without it must be updated.
+- `check` on a push component, and `RunAll`, no longer record a result for it.
+- `GET /api/health` now lists push components that have not reported yet.
+
 ## [0.9.0] - 2026-12-30
 
 Existing SQLite and Postgres databases gain two columns on first start. No

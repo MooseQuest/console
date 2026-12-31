@@ -34,16 +34,18 @@
     {{if .Name}}<div class="muted">{{.Name}}</div>{{end}}
   </td>
   <td>
-    <span class="dot {{.State.String}}"></span>
-    <span class="state-label">{{.State.String}}</span>
+    <span class="dot {{.State.String}}{{if .Stale}} stale{{end}}"></span>
+    {{if .Stale}}<span class="state-label stale-label">stale ({{.State.String}})</span>
+    {{if .HasCheck}}<div class="muted">last reported: {{.LastState.String}}</div>{{end}}
+    {{else}}<span class="state-label">{{.State.String}}</span>{{end}}
   </td>
   <td>{{if .HasCheck}}{{.Latency}}{{else}}<span class="muted">—</span>{{end}}</td>
   <td>{{if .HasCheck}}{{.CheckedAt}}{{else}}<span class="muted">never</span>{{end}}</td>
   <td class="right">
-    <button class="btn"
+    {{if not .Push}}<button class="btn"
             hx-post="/status/{{.Key}}/check"
             hx-target="#component-{{.Key}}"
-            hx-swap="outerHTML">Check now</button>
+            hx-swap="outerHTML">Check now</button>{{end}}
   </td>
 </tr>
 {{end}}

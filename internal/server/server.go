@@ -276,6 +276,8 @@ func writeError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusNotFound, errBody{Error: err.Error()})
 	case errors.Is(err, core.ErrConflict):
 		writeJSON(w, http.StatusConflict, errBody{Error: err.Error()})
+	case errors.Is(err, core.ErrInvalid):
+		writeJSON(w, http.StatusBadRequest, errBody{Error: err.Error()})
 	default:
 		writeJSON(w, http.StatusInternalServerError, errBody{Error: err.Error()})
 	}

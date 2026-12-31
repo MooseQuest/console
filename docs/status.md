@@ -238,6 +238,20 @@ push component and record nothing, so they cannot overwrite a pushed result. The
 dashboard hides "Check now" for push components and shows `stale (down)` or
 `stale (degraded)` as text next to a hollow dot.
 
+A stale push component also shows a neutral badge under its Last checked time,
+`stale · 4m ago` (or `stale · 6m since added` when nothing was ever pushed; the
+age then counts from the component's creation). The age is how long since the
+last result, computed on the server from the same clock that decided staleness,
+so the page and every auto-refresh update show it with no client script. It is
+floored, never rounded up, and shows at most two units and no seconds: `<1m`,
+`4m`, `1h 5m`, `3h`, `2d 3h`, `120d`. Screen readers skip the visible text (the
+State column already says `stale`) and hear `last result 4 minutes ago`; hovering
+shows the absolute last-result time. The age only changes at minute boundaries,
+so a refreshed fragment for unchanged data renders the same badge. With
+auto-refresh off the age is frozen at page load (see the `Updated` time above
+the table). Non-stale components show no badge. It needs only the latest check,
+so it works the same on the SQLite and Postgres stores.
+
 ### Stale notifications
 
 `console serve` runs a sweeper that notifies when a push component goes stale

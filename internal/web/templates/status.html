@@ -82,7 +82,8 @@
     {{else}}<span class="state-label">{{.State.String}}</span>{{end}}
   </td>
   <td class="num">{{if .HasCheck}}{{.Latency}}{{else}}<span class="muted">—</span>{{end}}</td>
-  <td>{{if .HasCheck}}<time datetime="{{.CheckedAtISO}}" title="{{.CheckedAtISO}}">{{.CheckedAtText}}</time>{{else}}<span class="muted">never</span>{{end}}</td>
+  <td>{{if .HasCheck}}<time datetime="{{.CheckedAtISO}}" title="{{.CheckedAtISO}}">{{.CheckedAtText}}</time>{{else}}<span class="muted">never</span>{{end}}
+    {{if .AgeShort}}<div><span class="age-badge" title="{{if .AgeSinceAdded}}Added{{else}}Last result{{end}} {{.AgeRefISO}}"><span aria-hidden="true">stale · <time datetime="{{.AgeISO}}">{{.AgeShort}}</time> {{if .AgeSinceAdded}}since added{{else}}ago{{end}}</span><span class="sr-only">{{if .AgeSinceAdded}}no result since added, {{.AgeSpoken}} ago{{else}}last result {{.AgeSpoken}} ago{{end}}</span></span></div>{{end}}</td>
   <td class="right">
     {{if not .Push}}<button class="btn" id="check-{{.Key}}"
             hx-post="/status/{{.Key}}/check"

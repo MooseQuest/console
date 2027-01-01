@@ -7,6 +7,13 @@ include breaking changes to the API and plugin protocol.
 ## [Unreleased]
 
 ### Security
+- Credentials inside a component's URL are no longer shown to `read` tokens.
+  `https://user:pass@host/?token=abc` now reads back as
+  `https://[set]@host/?token=[set]` in the API, MCP and CLI output. Sending it
+  back unchanged keeps the stored URL. **If a client edits such a URL, it must
+  now include the credentials**; a value that still contains `[set]` returns
+  `400`. Checks still use the real URL.
+- A check on a malformed URL no longer quotes part of it in the check message.
 - Container image: the runtime base is now `gcr.io/distroless/static-debian13`
   (was `static-debian12`). The Debian 12 base still ships `ca-certificates` and
   `tzdata` packages that predate Debian advisories DLA-4845-1, DLA-4792-1,

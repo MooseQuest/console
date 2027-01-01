@@ -140,11 +140,9 @@ default port are normalized). Only listed origins are exempted.
 
 ### What auth does not cover
 
-- **Secrets embedded in a component's `url`** (userinfo such as
-  `https://user:pass@host`, or a query string like `?token=...`) are **not**
-  redacted. Redaction is by config key name (see §2), and `url` is not a secret
-  key name. Keep credentials out of `url`; put them in a secret-named key such
-  as `api_token`.
+- **Some secrets in a component's `url`.** Userinfo (`https://user:pass@host`)
+  and query parameters with a secret name (`?token=...`) are redacted, but a
+  secret in the URL path or under another parameter name is not (see §2).
 - **Tokens are static.** There is no per-token expiry, revocation list, or
   managed key store yet; rotate by changing configuration.
 - **No TLS in Console.** Terminate TLS at a proxy or load balancer; bearer
@@ -196,10 +194,14 @@ literal `"[set]"` on every read path: the API, the dashboard, MCP, and logs.
 On `PUT`, sending `"[set]"` or omitting the key keeps the stored value, so a
 GET-then-PUT round trip does not destroy a secret.
 
-Known limitation: redaction is by **key name only**. A credential embedded in
-the `url` value (userinfo like `https://user:pass@host`, or a query parameter
-such as `?token=...`) is returned and logged as written. Keep credentials out
-of `url` and use a secret-named key instead.
+Credentials inside a URL value are also rendered as `[set]`: the whole userinfo,
+and query parameters whose name looks secret. Sending the redacted URL back
+unchanged keeps the stored one. An edited URL must include the credentials
+again; otherwise a `write` token could change the host and have Console send the
+stored password there.
+
+Known limitation: a secret in the URL path, or in a query parameter whose name
+does not look secret, is returned as written.
 
 This does not help if the database itself is compromised; it reduces the
 blast radius of API-level exposure.
@@ -395,7 +397,7 @@ hosts prefer an SSH tunnel to the loopback address over the override.
 | Issue | Severity | Status |
 |---|---|---|
 | No API/dashboard auth | Critical | ✅ Built-in scoped tokens + dashboard login; startup refuses non-loopback without auth (BREAKING, `0.x`) |
-| Secrets in API responses | Critical | ✅ Write-only `config` secrets (secrets embedded in `url` are not redacted) |
+| Secrets in API responses | Critical | ✅ Write-only `config` secrets and URL credentials (a secret in a URL path is not recognized) |
 | Secrets plaintext at rest | High | 🔜 At-rest encryption planned |
 | SSRF via status providers and webhooks | High | 🔜 Private-range-blocking egress client planned |
 | CSRF on dashboard POSTs | High | ✅ Session CSRF token + cross-origin check |

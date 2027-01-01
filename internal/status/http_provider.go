@@ -86,6 +86,13 @@ func (p *HTTPProvider) Check(ctx context.Context, comp core.Component) core.Chec
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// A URL parse error can quote part of the URL, including a password.
+	if _, err := url.Parse(target); err != nil {
+		check.State = core.StateUnknown
+		check.Message = "bad request: invalid url"
+		return check
+	}
+
 	req, err := http.NewRequestWithContext(reqCtx, method, target, nil)
 	if err != nil {
 		check.State = core.StateUnknown

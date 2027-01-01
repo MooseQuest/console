@@ -72,7 +72,7 @@ func statusList(ctx context.Context, a *app.App) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "KEY\tNAME\tPROVIDER\tTARGET")
 	for _, c := range comps {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", c.Key, c.Name, c.Provider, c.Config["url"])
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", c.Key, c.Name, c.Provider, core.RedactURL(c.Config["url"]))
 	}
 	return w.Flush()
 }
@@ -101,7 +101,7 @@ func statusAdd(ctx context.Context, a *app.App, args []string) error {
 	if err := a.Status.CreateComponent(ctx, c); err != nil {
 		return err
 	}
-	fmt.Printf("added component %q (provider=%s url=%s)\n", c.Key, c.Provider, *url)
+	fmt.Printf("added component %q (provider=%s url=%s)\n", c.Key, c.Provider, core.RedactURL(*url))
 	return nil
 }
 

@@ -554,3 +554,55 @@ func TestStatusPageShowsStale(t *testing.T) {
 		}
 	}
 }
+
+// Credentials inside a URL are hidden on reads, survive an unchanged round
+// trip, are still used by checks, and never follow an edit to another host.
+func TestComponentURLCredentialsHidden(t *testing.T) {
+	srv, a := newTestServer(t)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, p, _ := r.BasicAuth(); u != "user" || p != "hunter2" || r.URL.Query().Get("token") != "sekrit" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer target.Close()
+	raw := strings.Replace(target.URL, "http://", "http://user:hunter2@", 1) + "/?token=sekrit"
+	want := strings.Replace(target.URL, "http://", "http://[set]@", 1) + "/?token=[set]"
+
+	leaks := func(where, body string) {
+		t.Helper()
+		if strings.Contains(body, "hunter2") || strings.Contains(body, "sekrit") {
+			t.Errorf("%s leaked a credential: %s", where, body)
+		}
+	}
+	comp := core.Component{Key: "svc", Provider: "http", Config: map[string]string{"url": raw}}
+	leaks("create", readAll(t, do(t, http.MethodPost, srv.URL+"/api/components", comp)))
+	for _, path := range []string{"/api/components/svc", "/api/components", "/status", "/"} {
+		leaks(path, readAll(t, do(t, http.MethodGet, srv.URL+path, nil)))
+	}
+	var got core.Component
+	decodeBody(t, do(t, http.MethodGet, srv.URL+"/api/components/svc", nil), &got)
+	if got.Config["url"] != want {
+		t.Fatalf("url = %q, want %q", got.Config["url"], want)
+	}
+
+	resp := do(t, http.MethodPut, srv.URL+"/api/components/svc", got)
+	leaks("update", readAll(t, resp))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("round trip = %d, want 200", resp.StatusCode)
+	}
+	var chk core.Check
+	decodeBody(t, do(t, http.MethodPost, srv.URL+"/api/components/svc/check", nil), &chk)
+	if chk.State != core.StateOperational {
+		t.Fatalf("check after round trip = %v %q, want operational", chk.State, chk.Message)
+	}
+
+	got.Config = map[string]string{"url": "http://[set]@evil.test/?token=[set]"}
+	resp = do(t, http.MethodPut, srv.URL+"/api/components/svc", got)
+	leaks("rejected update", readAll(t, resp))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("edited host = %d, want 400", resp.StatusCode)
+	}
+	if stored, _ := a.Status.GetComponent(context.Background(), "svc"); stored.Config["url"] != raw {
+		t.Fatalf("stored url changed to %q", stored.Config["url"])
+	}
+}

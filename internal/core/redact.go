@@ -28,7 +28,8 @@ func IsSecretConfigKey(key string) bool {
 }
 
 // RedactConfig returns a copy of cfg with every secret value replaced by
-// SecretPlaceholder. Non-secret values are returned verbatim. A nil or empty
+// SecretPlaceholder. In other values only credentials embedded in a URL are
+// replaced (see RedactURL). A nil or empty
 // map is returned as nil. The input is never modified.
 func RedactConfig(cfg map[string]string) map[string]string {
 	if len(cfg) == 0 {
@@ -39,7 +40,7 @@ func RedactConfig(cfg map[string]string) map[string]string {
 		if IsSecretConfigKey(k) {
 			out[k] = SecretPlaceholder
 		} else {
-			out[k] = v
+			out[k] = RedactURL(v)
 		}
 	}
 	return out
@@ -48,13 +49,18 @@ func RedactConfig(cfg map[string]string) map[string]string {
 // MergeSecretConfig prepares an incoming (update) config for storage. For each
 // secret key whose incoming value is SecretPlaceholder or which is omitted, the
 // previously stored value is kept; a placeholder with no stored value is
-// dropped rather than persisted. Any other incoming value replaces the stored
-// one. The inputs are never modified.
+// dropped rather than persisted. A URL sent back exactly as RedactURL rendered
+// it also keeps the stored value. Any other incoming value replaces the stored
+// one; ValidateComponent rejects it if it still holds a placeholder. The inputs
+// are never modified.
 func MergeSecretConfig(stored, incoming map[string]string) map[string]string {
 	out := make(map[string]string, len(incoming))
 	for k, v := range incoming {
 		if IsSecretConfigKey(k) && v == SecretPlaceholder {
 			continue
+		}
+		if old, ok := stored[k]; ok && !IsSecretConfigKey(k) && v == RedactURL(old) {
+			v = old
 		}
 		out[k] = v
 	}
@@ -72,8 +78,8 @@ func MergeSecretConfig(stored, incoming map[string]string) map[string]string {
 	return out
 }
 
-// Redacted returns a copy of the component that is safe to emit: its Config has
-// secret values replaced by SecretPlaceholder.
+// Redacted returns a copy of the component that is safe to emit: its Config is
+// passed through RedactConfig.
 func (c Component) Redacted() Component {
 	c.Config = RedactConfig(c.Config)
 	return c

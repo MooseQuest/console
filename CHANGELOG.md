@@ -6,6 +6,14 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
+### Security
+- Container image: the runtime base is now `gcr.io/distroless/static-debian13`
+  (was `static-debian12`). The Debian 12 base still ships `ca-certificates` and
+  `tzdata` packages that predate Debian advisories DLA-4845-1, DLA-4792-1,
+  DLA-4854-1 and DLA-4867-1; the Debian 13 base has no open advisories. The
+  image still runs as the `nonroot` user (uid 65532) with no shell. Images
+  already published keep the old base until the next release.
+
 ## [0.10.0] - 2026-12-31
 
 > **Upgrade note: agent sessions are now pruned.** After you upgrade, an existing

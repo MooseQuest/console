@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 RUN mkdir -p /data
 
 # ---- final stage: distroless static, nonroot, CA certs for outbound TLS ----
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 
 LABEL org.opencontainers.image.title="Console" \
       org.opencontainers.image.description="Feature flags + status monitoring in one static Go binary" \

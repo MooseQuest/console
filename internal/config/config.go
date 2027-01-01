@@ -66,7 +66,8 @@ type Config struct {
 	ClientIPHeader string
 	// TrustedOrigins is CONSOLE_TRUSTED_ORIGINS: extra origins (scheme://host
 	// [:port]) whose browser POSTs pass the cross-origin check, for proxies
-	// that rewrite Host.
+	// that rewrite Host. With no authenticator on a loopback bind, their hosts
+	// are also accepted as the Host header (see internal/server/openguard.go).
 	TrustedOrigins []string
 	// AuditRetentionDays is CONSOLE_AUDIT_RETENTION_DAYS: how many days of
 	// key-management audit events `serve` keeps. 0 keeps them forever. Defaults

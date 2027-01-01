@@ -114,7 +114,7 @@ const (
 // Unmatched requests (404/405) pass through to the mux unchanged.
 func (s *Server) authMiddleware(next *http.ServeMux) http.Handler {
 	if s.authn == nil {
-		return next
+		return s.openGuard(next)
 	}
 	rec := s.app.Obs
 	if rec == nil {

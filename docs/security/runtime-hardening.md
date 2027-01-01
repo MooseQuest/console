@@ -80,6 +80,26 @@ or `::1`, or the literal host name `localhost`. The name `localhost` is trusted
 as written and is not resolved, so a hosts file or resolver that maps it
 elsewhere would defeat the check. Use `127.0.0.1` if that matters to you.
 
+### Open mode (no token)
+
+With no token configured, Console has no credential to check, so it turns away
+the requests a browser sends on behalf of another site:
+
+- A state-changing request (any method except `GET`, `HEAD` and `OPTIONS`) must
+  pass Go's cross-origin check (`Origin` / `Sec-Fetch-Site`), the same check
+  dashboard sessions get when auth is on. A page on another site, or on another
+  port of `localhost`, gets `403`. Clients that send neither header, such as
+  `curl`, scripts, SDKs and `console mcp -addr`, are unaffected.
+- The `Host` header must be `localhost` or a loopback IP literal (any port), or
+  the host of an origin listed in `CONSOLE_TRUSTED_ORIGINS`. Any other name gets
+  `403` on every route. This stops DNS rebinding, where a site points its own
+  name at `127.0.0.1` and then talks to Console as a same-origin page. If you
+  reach a loopback Console through another name, such as a hosts-file alias,
+  list it: `CONSOLE_TRUSTED_ORIGINS=http://console.test:8080`.
+
+With `CONSOLE_AUTH=disabled` the cross-origin check still applies, but the
+`Host` header is left to the fronting proxy, which owns the public name.
+
 ### Escape hatch: `CONSOLE_AUTH=disabled`
 
 If Console sits behind your own authenticating proxy (OAuth2 proxy, mTLS,
@@ -270,6 +290,10 @@ per-session CSRF token, sent as the `X-CSRF-Token` header (htmx) or the
 check. Session cookies are `SameSite=Lax` and `HttpOnly`. Login and logout are
 covered too. Bearer-token requests carry no ambient credential and are exempt.
 Failures return `403` and increment `console_csrf_failures_total`. See §1.
+
+With no token configured, every state-changing request gets the cross-origin
+check, and on a loopback bind the `Host` header must be loopback or a trusted
+origin. See [Open mode](#open-mode-no-token).
 
 ---
 

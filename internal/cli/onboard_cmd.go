@@ -9,6 +9,7 @@ import (
 
 	"github.com/moosequest/console/internal/app"
 	"github.com/moosequest/console/internal/config"
+	"github.com/moosequest/console/internal/core"
 	"github.com/moosequest/console/internal/onboard"
 )
 
@@ -87,7 +88,7 @@ func printPlan(p onboard.Plan) {
 	}
 	fmt.Printf("\n  Components (%d):\n", len(p.Components))
 	for _, c := range p.Components {
-		fmt.Printf("    - %s [%s] %s\n", c.Key, c.Provider, c.Config["url"])
+		fmt.Printf("    - %s [%s] %s\n", c.Key, c.Provider, core.RedactURL(c.Config["url"]))
 	}
 	fmt.Printf("  Flags (%d):\n", len(p.Flags))
 	for _, f := range p.Flags {

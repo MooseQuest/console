@@ -19,9 +19,9 @@ Console has **built-in authentication**: scoped bearer tokens (`eval`, `read`,
 - `/healthz` is the only unauthenticated API endpoint (plus `/login` and static
   assets). `GET /api/health` and `/metrics` need a `read` token.
 - Component `config` secrets are write-only: secret-named keys read back as
-  `"[set]"`.
+  `"[set]"`, and so do credentials inside a URL (`https://user:pass@host`).
 
-Known limitations: secrets embedded in a component's `url` value are not
+Known limitations: a secret in the path of a component's `url` is not
 redacted; `localhost` is trusted by name in the loopback check; behind a reverse
 proxy the login throttle sees one client. Terminate TLS in front of Console.
 

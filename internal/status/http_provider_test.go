@@ -130,3 +130,12 @@ func TestHTTPProviderErrorDoesNotLeakURL(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPProviderMalformedURLDoesNotLeak(t *testing.T) {
+	chk := (&HTTPProvider{}).Check(context.Background(), core.Component{
+		Key: "x", Config: map[string]string{"url": "https://user:hun/ter2@h.test/"},
+	})
+	if chk.State != core.StateUnknown || strings.Contains(chk.Message, "hun") {
+		t.Fatalf("check = %v %q, want unknown without the URL", chk.State, chk.Message)
+	}
+}

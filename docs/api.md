@@ -449,12 +449,24 @@ Component `config` secrets are write-only. A config key is secret if its
 lowercase name contains `token`, `secret`, `key`, `password`, `credential`,
 `auth`, `webhook`, `dsn`, `passwd`, `pass`, `pwd`, `bearer`, `cookie`,
 `signature`, `jwt`, `private` or `connection_string`; every read (API, dashboard, MCP, logs) renders such values
-as the literal `"[set]"`. Other keys are returned verbatim. On `PUT`, a secret
+as the literal `"[set]"`. In other values, only credentials inside a URL are hidden (see below). On `PUT`, a secret
 key whose value is `"[set]"`, or that is omitted, keeps its stored value, so a
 GET-then-PUT round trip does not destroy a secret; any other value replaces it, and an empty string `""` clears the secret.
-Redaction is by key name only: credentials embedded in the `url` value (userinfo
-or query parameters) are **not** redacted, so keep them out of `url` and use a
-secret-named key instead.
+
+Credentials inside a URL are hidden too: the part before `@`, and the value of
+any query parameter with a secret name by the same rule. For example,
+`https://user:pass@example.com/?token=abc` reads back as
+`https://[set]@example.com/?token=[set]`. On `PUT`:
+
+- Sending that value back unchanged keeps the stored URL.
+- Changing any other part of the URL means sending the credentials again. A new
+  URL that still contains `[set]` returns `400`. Console does not copy the stored
+  credentials into an edited URL, because the edit could point them at another
+  host.
+
+A secret in the URL path, or in a parameter whose name does not look secret, is
+not recognized and stays visible.
+
 Status checks still use the real stored values.
 
 ### `POST /api/components/{key}/check`

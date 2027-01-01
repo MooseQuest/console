@@ -51,9 +51,13 @@ func ParseStaleConfig(c Component) (StaleConfig, bool, error) {
 	return cfg, true, nil
 }
 
-// ValidateComponent checks the settings a component's provider needs. Today
-// only push components have requirements.
+// ValidateComponent checks the settings a component's provider needs (today
+// only push components have requirements) and that no config value holds a
+// redaction placeholder in place of a URL credential.
 func ValidateComponent(c Component) error {
+	if err := validateNoPlaceholder(c.Config); err != nil {
+		return err
+	}
 	_, _, err := ParseStaleConfig(c)
 	return err
 }

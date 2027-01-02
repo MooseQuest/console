@@ -24,3 +24,6 @@ coverage.*
 
 # Local agent notes — not part of the project
 CLAUDE.md
+
+# vault-kit manifest: kept on disk, never committed in a public repo
+.vault.toml

@@ -20,10 +20,10 @@ bundle ships the `console` binary plus all plugins.
 
 ```bash
 # macOS / Linux (pick your os/arch: darwin|linux, arm64|amd64)
-curl -sSLO https://github.com/MooseQuest/console/releases/download/v0.10.0/console_v0.10.0_darwin_arm64.tar.gz
-curl -sSLO https://github.com/MooseQuest/console/releases/download/v0.10.0/SHA256SUMS.txt
+curl -sSLO https://github.com/MooseQuest/console/releases/download/v0.10.1/console_v0.10.1_darwin_arm64.tar.gz
+curl -sSLO https://github.com/MooseQuest/console/releases/download/v0.10.1/SHA256SUMS.txt
 shasum -a 256 -c SHA256SUMS.txt --ignore-missing   # verify integrity
-tar xzf console_v0.10.0_darwin_arm64.tar.gz && cd console_v0.10.0_darwin_arm64
+tar xzf console_v0.10.1_darwin_arm64.tar.gz && cd console_v0.10.1_darwin_arm64
 ```
 
 **From source.** Console needs **Go 1.26.12+** to build. There is no cgo dependency —

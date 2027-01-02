@@ -6,7 +6,25 @@ include breaking changes to the API and plugin protocol.
 
 ## [Unreleased]
 
+## [0.10.1] - 2027-01-01
+
+Security release. Upgrade promptly if you run Console without a token
+configured (the default loopback quickstart) or with `CONSOLE_AUTH=disabled`.
+Details are in the advisory
+[GHSA-qmgr-wjjj-4hqp](https://github.com/MooseQuest/console/security/advisories/GHSA-qmgr-wjjj-4hqp).
+Servers with authentication on are not affected by it, but should still upgrade
+for the other fixes below.
+
 ### Security
+- Fixes GHSA-qmgr-wjjj-4hqp (high). With no token configured, Console now
+  refuses (`403`) state-changing requests that fail the browser cross-origin
+  check (`Origin` / `Sec-Fetch-Site`). On a loopback bind it also refuses any
+  request whose `Host` is not `localhost`, a loopback IP, or the host of a
+  `CONSOLE_TRUSTED_ORIGINS` entry. Clients that send neither header, such as
+  `curl`, scripts, SDKs and `console mcp -addr`, are unaffected. If you reach a
+  loopback Console through another name, such as a hosts-file alias, add it to
+  `CONSOLE_TRUSTED_ORIGINS`. See
+  [open mode](docs/security/runtime-hardening.md#open-mode-no-token).
 - Credentials inside a component's URL are no longer shown to `read` tokens.
   `https://user:pass@host/?token=abc` now reads back as
   `https://[set]@host/?token=[set]` in the API, MCP and CLI output. Sending it
@@ -18,8 +36,7 @@ include breaking changes to the API and plugin protocol.
   (was `static-debian12`). The Debian 12 base still ships `ca-certificates` and
   `tzdata` packages that predate Debian advisories DLA-4845-1, DLA-4792-1,
   DLA-4854-1 and DLA-4867-1; the Debian 13 base has no open advisories. The
-  image still runs as the `nonroot` user (uid 65532) with no shell. Images
-  already published keep the old base until the next release.
+  image still runs as the `nonroot` user (uid 65532) with no shell.
 
 ## [0.10.0] - 2026-12-31
 

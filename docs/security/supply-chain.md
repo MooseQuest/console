@@ -164,7 +164,7 @@ signed. Verify a tag before building from it:
 
 ```bash
 curl -sS https://github.com/MooseQuest.keys | sed 's/^/* /' > console_signers
-git -c gpg.ssh.allowedSignersFile="$PWD/console_signers" tag -v v0.10.0
+git -c gpg.ssh.allowedSignersFile="$PWD/console_signers" tag -v v0.10.1
 ```
 
 ### Release artifact checksums
